@@ -15,9 +15,9 @@ use Illuminate\View\View;
 
 /**
  * Staff-side stocks screen. Mirrors AdminStocksController function-for-function
- * (same rules, same JSON shapes, same filters) — only the guard (auth:staff),
- * the view, and the redirect targets (staff.stocks) differ. The one admin-only
- * action left out is reset() (wiping the whole stocks table).
+ * (same rules, same validation, same JSON shapes, same filters) — only the guard
+ * (auth:staff), the view, and the redirect targets (staff.stocks) differ. The one
+ * admin-only action left out is reset() (wiping the whole stocks table).
  */
 class StaffStocksController extends Controller
 {
@@ -183,7 +183,8 @@ class StaffStocksController extends Controller
     /**
      * The batches of a single product that are available to become the
      * active batch (not already active, still has quantity, not expired),
-     * longest time left before expiry first.
+     * ordered so the batch with the longest time left before expiry is
+     * shown first.
      */
     public function availableStocks(Product $product): JsonResponse
     {
@@ -252,12 +253,15 @@ class StaffStocksController extends Controller
                 $activeStock = $product->stocks->first(fn (Stock $stock) => $stock->isOngoingActive());
 
                 return [
-                    'id'          => $product->id,
-                    'name'        => $product->name,
-                    'image'       => $this->productImageUrl($product->image),
-                    'status'      => $activeStock ? 'In Stock' : 'Out of Stock',
-                    'quantity'    => $activeStock->quantity ?? 0,
-                    'batch_count' => $product->stocks->count(),
+                    'id'           => $product->id,
+                    'name'         => $product->name,
+                    'generic_name' => $product->generic_name,
+                    'form'         => $product->form,
+                    'code_name'    => $product->code_name,
+                    'image'        => $this->productImageUrl($product->image),
+                    'status'       => $activeStock ? 'In Stock' : 'Out of Stock',
+                    'quantity'     => $activeStock->quantity ?? 0,
+                    'batch_count'  => $product->stocks->count(),
                 ];
             })
             ->values();
@@ -343,14 +347,19 @@ class StaffStocksController extends Controller
      */
     private function validatedStockData(Request $request): array
     {
-        return $request->validate([
+        $data = $request->validate([
             'product_id'         => ['required', 'integer', 'exists:products,id'],
             'supplier'           => ['nullable', 'string', 'max:255'],
             'quantity'           => ['required', 'integer', 'min:0'],
-            'unit_cost'          => ['required', 'numeric', 'min:0'],
+            'unit_cost'          => ['nullable', 'numeric', 'min:0'],
             'manufacturing_date' => ['nullable', 'date'],
             'expiry_date'        => ['nullable', 'date'],
             'is_active'          => ['nullable', 'boolean'],
         ]);
+
+        // Unit cost is optional; the column is NOT NULL, so store 0 when left blank.
+        $data['unit_cost'] = $data['unit_cost'] ?? 0;
+
+        return $data;
     }
 }

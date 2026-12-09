@@ -38,6 +38,22 @@
   .search-bar { flex: 1; display: flex; border: 2px solid var(--border); border-radius: 4px; overflow: hidden; max-width: 600px; margin: 0 20px; }
   .search-bar input { flex: 1; padding: 10px 16px; border: none; outline: none; font-size: 13px; color: #999; }
   .search-bar button { background: var(--red); border: none; padding: 0 20px; cursor: pointer; color: #fff; font-size: 16px; }
+  .search-wrap { flex: 1; position: relative; max-width: 600px; margin: 0 20px; display: flex; }
+  .search-wrap .search-bar { flex: 1; max-width: none; margin: 0; }
+  .search-suggest { display: none; position: absolute; top: calc(100% + 4px); left: 0; right: 0; background: #fff; border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 8px 24px rgba(0,0,0,.12); z-index: 1200; max-height: 420px; overflow-y: auto; }
+  .search-suggest.open { display: block; }
+  .search-suggest a { display: flex; align-items: center; gap: 12px; padding: 9px 14px; text-decoration: none; color: #333; border-bottom: 1px solid #f1f1f1; }
+  .search-suggest a:last-child { border-bottom: none; }
+  .search-suggest a:hover, .search-suggest a.active { background: #fff5f5; }
+  .search-suggest .ss-img { width: 38px; height: 38px; flex: none; border-radius: 4px; background: #fafafa; display: flex; align-items: center; justify-content: center; overflow: hidden; color: #ccc; }
+  .search-suggest .ss-img img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  .search-suggest .ss-main { flex: 1; min-width: 0; }
+  .search-suggest .ss-name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .search-suggest .ss-name mark { background: none; color: var(--red); padding: 0; }
+  .search-suggest .ss-sub { font-size: 11px; color: #888; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .search-suggest .ss-price { font-size: 12px; font-weight: 700; color: var(--red); flex: none; }
+  .search-suggest .ss-all { justify-content: center; font-size: 12px; font-weight: 700; color: var(--red); }
+  .search-suggest .ss-empty { padding: 12px 14px; font-size: 12px; color: #888; }
   .header-right { display: flex; align-items: center; gap: 18px; margin-left: auto; }
   .phone-box { display: flex; align-items: center; gap: 10px; }
   .phone-box .ph-icon { color: var(--red); font-size: 22px; }
@@ -190,6 +206,7 @@
     .header { padding: 10px 16px; flex-wrap: wrap; gap: 10px; }
     .logo img { height: 44px; }
     .search-bar { order: 3; width: 100%; max-width: 100%; margin: 0; flex: none; }
+    .search-wrap { order: 3; width: 100%; max-width: 100%; margin: 0; flex: none; }
     .header-right { margin-left: auto; gap: 12px; }
     .phone-box { display: none; }
     nav { position: relative; }
@@ -245,10 +262,13 @@
     </a>
   </div>
   
-  <form action="{{ route('home') }}" method="GET" class="search-bar">
-    <input type="text" name="query" value="{{ $searchQuery ?? request('query', '') }}" placeholder="Search for Generic and Branded Medicine">
-    <button type="submit"><i class="fas fa-search"></i></button>
-  </form>
+  <div class="search-wrap" id="searchWrap">
+    <form action="{{ route('home') }}" method="GET" class="search-bar">
+      <input type="text" name="query" id="searchInput" value="{{ $searchQuery ?? request('query', '') }}" placeholder="Search for Generic and Branded Medicine" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="searchSuggest">
+      <button type="submit"><i class="fas fa-search"></i></button>
+    </form>
+    <div class="search-suggest" id="searchSuggest" role="listbox" data-url="{{ route('home.search.suggest') }}" data-home-url="{{ route('home') }}"></div>
+  </div>
   
   <div class="header-right">
     <div class="phone-box">
@@ -287,12 +307,12 @@
     <i class="far fa-heart icon-btn" title="Log in to see notifications"></i>
     @endauth
 
-    <div class="cart-btn">
+    <a href="{{ route('cart.index') }}" class="cart-btn">
       <div style="position:relative;">
-        <i class="fas fa-shopping-cart icon-btn"></i>
+        <i class="fas fa-shopping-cart icon-btn" id="cartIcon"></i>
         <div class="cart-badge" style="position:absolute;top:-8px;right:-8px;">0</div>
       </div>
-    </div>
+    </a>
   </div>
 </div>
 
@@ -571,9 +591,10 @@
   <img src="" alt="Profile picture" id="avatarLightboxImg">
 </div>
 
-<div class="shipping-bar">
-  {{ $settings['shipping_message'] ?? '' }} &nbsp;<a href="#">Dismiss</a>
-</div>
+
+
+{{-- Shared cart logic (same as home): loads the cart count into the .cart-badge elements. --}}
+<script src="{{ asset('js/cart.js') }}" data-add-url="{{ route('cart.add') }}" data-count-url="{{ route('cart.count') }}"></script>
 
 <script>
   // Pane handling mechanism
@@ -591,10 +612,13 @@
   }
 
   // Dismiss sticky bar
-  document.querySelector('.shipping-bar a').addEventListener('click', e => {
-    e.preventDefault();
-    e.target.closest('.shipping-bar').style.display = 'none';
-  });
+  const shippingBarLink = document.querySelector('.shipping-bar a');
+  if (shippingBarLink) {
+    shippingBarLink.addEventListener('click', e => {
+      e.preventDefault();
+      e.target.closest('.shipping-bar').style.display = 'none';
+    });
+  }
 
   // Click a profile picture to view the full image
   (function () {
@@ -796,6 +820,85 @@
   })();
 </script>
 
+
+<script>
+// ── Search suggestions (header search bar) ───────────────────────────────
+(function () {
+  const input = document.getElementById('searchInput');
+  const box   = document.getElementById('searchSuggest');
+  const wrap  = document.getElementById('searchWrap');
+  if (!input || !box) return;
+
+  const url = box.dataset.url;
+  const homeUrl = box.dataset.homeUrl;
+  let timer = null, ctrl = null, items = [], idx = -1;
+
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const mark = (text, term) => {
+    const t = esc(text), q = esc(term).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return q ? t.replace(new RegExp('(' + q + ')', 'ig'), '<mark>$1</mark>') : t;
+  };
+  const close = () => { box.classList.remove('open'); input.setAttribute('aria-expanded', 'false'); idx = -1; };
+
+  function render(list, term) {
+    items = [];
+    if (!list.length) {
+      box.innerHTML = '<div class="ss-empty">No matching products</div>';
+    } else {
+      box.innerHTML = list.map(p => `
+        <a href="${esc(p.url)}" role="option">
+          <span class="ss-img">${(p.images && p.images.length) ? `<img src="${esc(p.images[0])}" data-alts="${esc(JSON.stringify(p.images.slice(1)))}" alt="">` : '<i class="fas fa-box-open"></i>'}</span>
+          <span class="ss-main">
+            <span class="ss-name" style="display:block">${mark(p.name, term)}</span>
+            ${(p.hint || p.generic) ? `<span class="ss-sub" style="display:block">${esc(p.hint || p.generic)}</span>` : ''}
+          </span>
+          <span class="ss-price">${esc(p.price)}</span>
+        </a>`).join('') +
+        `<a href="${esc(homeUrl)}?query=${encodeURIComponent(term)}" class="ss-all">See all results for "${esc(term)}"</a>`;
+      items = [...box.querySelectorAll('a')];
+      // Try the next candidate URL if an image fails; fall back to an icon.
+      box.querySelectorAll('.ss-img img').forEach(img => {
+        img.addEventListener('error', () => {
+          let alts = [];
+          try { alts = JSON.parse(img.dataset.alts || '[]'); } catch (e) {}
+          if (alts.length) { img.dataset.alts = JSON.stringify(alts.slice(1)); img.src = alts[0]; }
+          else { img.replaceWith(Object.assign(document.createElement('i'), { className: 'fas fa-box-open' })); }
+        });
+      });
+    }
+    box.classList.add('open');
+    input.setAttribute('aria-expanded', 'true');
+    idx = -1;
+  }
+
+  function fetchSuggestions() {
+    const term = input.value.trim();
+    if (term.length < 2) { close(); return; }
+    if (ctrl) ctrl.abort();
+    ctrl = new AbortController();
+    fetch(url + '?query=' + encodeURIComponent(term), { signal: ctrl.signal, headers: { 'Accept': 'application/json' } })
+      .then(r => r.ok ? r.json() : [])
+      .then(list => { if (input.value.trim() === term) render(list, term); })
+      .catch(e => { if (e.name !== 'AbortError') close(); });
+  }
+
+  input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(fetchSuggestions, 200); });
+  input.addEventListener('focus', () => { if (input.value.trim().length >= 2 && box.innerHTML) box.classList.add('open'); });
+  input.addEventListener('keydown', e => {
+    if (!box.classList.contains('open') || !items.length) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      idx = (idx + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+      items.forEach((a, i) => a.classList.toggle('active', i === idx));
+      items[idx].scrollIntoView({ block: 'nearest' });
+    } else if (e.key === 'Enter' && idx >= 0) {
+      e.preventDefault();
+      window.location = items[idx].href;
+    } else if (e.key === 'Escape') { close(); }
+  });
+  document.addEventListener('click', e => { if (!wrap.contains(e.target)) close(); });
+})();
+</script>
 
 </body>
 </html>

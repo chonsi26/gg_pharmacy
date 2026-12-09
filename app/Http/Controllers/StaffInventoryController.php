@@ -15,11 +15,11 @@ use Illuminate\View\View;
 /**
  * Handles the staff inventory screen and all product (medicine) CRUD.
  *
- * Mirrors AdminInventoryController one-to-one so staff see and manage exactly
- * the same inventory (including Enable/Disable all). The only differences are
- * the view (staffs.inventory), the route names used for non-JSON redirects
- * (staff.inventory), and that the destructive "Reset inventory" action is not
- * exposed to staff.
+ * Mirrors AdminInventoryController so staff see and manage exactly the same
+ * inventory (including Enable/Disable all and the server-managed old price).
+ * The only differences are the view (staffs.inventory), the route names used
+ * for non-JSON redirects (staff.inventory), and that the destructive
+ * "Reset inventory" action is not exposed to staff.
  *
  * Every write method answers JSON when the request asks for it (the blade
  * uses fetch + FormData), and falls back to a redirect for plain form posts.
@@ -222,6 +222,15 @@ class StaffInventoryController extends Controller
             }
         }
 
+        // old_price is managed by the server only (never taken from the form):
+        // when the selling price actually changes, the previous selling price
+        // is stored in old_price. Saving the same price again leaves it alone.
+        unset($data['old_price']);
+
+        if (round((float) $data['price'], 2) !== round((float) $product->price, 2)) {
+            $data['old_price'] = $product->price;
+        }
+
         $product->update($data);
         $product->load(['category', 'brand']);
 
@@ -238,6 +247,21 @@ class StaffInventoryController extends Controller
         }
 
         return redirect()->route('staff.inventory')->with('status', $message);
+    }
+
+    /**
+     * Clear the stored old price (set old_price to NULL). Backs the small
+     * "reset" link beside the Selling Price label in the Edit modal.
+     */
+    public function resetOldPrice(Request $request, Product $product): JsonResponse
+    {
+        $product->update(['old_price' => null]);
+        $product->load(['category', 'brand']);
+
+        return response()->json([
+            'message' => "Old price removed for \"{$product->name}\".",
+            'product' => $this->formatProduct($product),
+        ]);
     }
 
     /**

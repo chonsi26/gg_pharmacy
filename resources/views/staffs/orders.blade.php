@@ -1827,13 +1827,13 @@ tbody tr:last-child td { border-bottom: none; }
       <!-- ── CUSTOMER ── -->
       <div class="ao-section">Customer information</div>
       <div class="ao-grid">
-        <div class="field ao-suggest-host"><label for="aoFirst">First name *</label><input type="text" id="aoFirst" maxlength="255" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="aoSuggest"><div class="ao-suggest" id="aoSuggest" role="listbox"></div></div>
-        <div class="field"><label for="aoLast">Last name *</label><input type="text" id="aoLast" maxlength="255" autocomplete="off"></div>
+        <div class="field ao-suggest-host"><label for="aoFirst">First name</label><input type="text" id="aoFirst" maxlength="255" autocomplete="off" placeholder="Optional" role="combobox" aria-autocomplete="list" aria-controls="aoSuggest"><div class="ao-suggest" id="aoSuggest" role="listbox"></div></div>
+        <div class="field"><label for="aoLast">Last name</label><input type="text" id="aoLast" maxlength="255" autocomplete="off" placeholder="Optional"></div>
         <div class="field"><label for="aoEmail">Email</label><input type="email" id="aoEmail" maxlength="255" autocomplete="off" placeholder="Optional"></div>
-        <div class="field"><label for="aoPhone">Contact number</label><input type="text" id="aoPhone" maxlength="20" autocomplete="off" placeholder="Optional"></div>
+        <div class="field"><label for="aoPhone">Contact number</label><input type="text" id="aoPhone" maxlength="20" autocomplete="off" placeholder="09171589782"><p class="ao-hint" id="aoPhoneNote">Leave blank to use the default number 09171589782.</p></div>
         <div class="field full"><label for="aoAddress">Address</label><input type="text" id="aoAddress" maxlength="500" autocomplete="off" placeholder="Optional"></div>
         <div class="field"><label for="aoPassword">Password</label><input type="password" id="aoPassword" maxlength="255" autocomplete="new-password" value="admin123"></div>
-        <div class="field"><label for="aoProfile">Profile picture</label><input type="file" id="aoProfile" accept="image/*" onchange="aoCheckFile(this)"><p class="ao-hint" id="aoProfileNote" style="display:none;">The registered profile picture is kept.</p></div>
+        <div class="field"><label for="aoProfile">Profile picture <span style="font-weight:400;color:var(--muted);">(optional)</span></label><input type="file" id="aoProfile" accept="image/*" onchange="aoCheckFile(this)"><p class="ao-hint" id="aoProfileNote" style="display:none;">The registered profile picture is kept.</p></div>
       </div>
 
       <p id="aoError" class="ao-error"></p>
@@ -2008,6 +2008,7 @@ const ROUTES = {
   base: @json(url('/staff/orders')),
   products: @json(route('staff.orders.products')),
   customers: @json(route('staff.orders.customers')),
+  byPhone: @json(route('staff.orders.customers.byPhone')),
   store: @json(route('staff.orders.store')),
 };
 
@@ -2754,6 +2755,69 @@ let aoSuggestActive = -1;
 let aoSuggestTimer = null;
 let aoSuggestCtrl = null;
 
+/* ─── Add Order: phone number is the customer key ───
+   Blank phone → the default walk-in number below. If the number already
+   belongs to a registered account, the order is attached to that account and
+   NOTHING typed in the other customer fields is saved. */
+const AO_DEFAULT_PHONE = '09171589782';
+const AO_PHONE_HINT    = 'Leave blank to use the default number ' + AO_DEFAULT_PHONE + '.';
+let aoPhoneTimer = null;
+let aoPhoneCtrl  = null;
+
+/* Same rule as registration: strip spaces/dashes/dots/brackets, keep digits and a leading "+". */
+function aoNormalizePhone(raw) {
+  raw = (raw || '').trim();
+  return (raw.startsWith('+') ? '+' : '') + raw.replace(/\D+/g, '');
+}
+
+/* Returns the registered account for a phone number, or null. Throws on a failed request. */
+async function aoLookupPhone(phone, signal) {
+  const res = await fetch(ROUTES.byPhone + '?phone=' + encodeURIComponent(phone), {
+    headers: { 'Accept': 'application/json' }, signal,
+  });
+  if (!res.ok) throw new Error('Could not check the contact number. Please try again.');
+  const data = await res.json();
+  return data.found ? data : null;
+}
+
+function aoSetPhoneNote(text, isError = false) {
+  const el = document.getElementById('aoPhoneNote');
+  el.textContent = text;
+  el.style.color = isError ? 'var(--green)' : '';
+}
+
+function aoResetPhoneNote() {
+  clearTimeout(aoPhoneTimer);
+  if (aoPhoneCtrl) aoPhoneCtrl.abort();
+  aoSetPhoneNote(AO_PHONE_HINT);
+}
+
+function aoPhoneNoteFor(acct) {
+  if (!acct) return ['A new account will be created with this number.', false];
+  if (!acct.usable) return ['This number belongs to a deactivated account. Use a different number.', true];
+  return ['Registered account: ' + (acct.full_name || 'Customer') + '. The order will be recorded under it; the details typed here will not be saved.', false];
+}
+
+async function aoCheckPhoneLive() {
+  const phone = aoNormalizePhone(document.getElementById('aoPhone').value) || AO_DEFAULT_PHONE;
+  if (aoPhoneCtrl) aoPhoneCtrl.abort();
+  aoPhoneCtrl = new AbortController();
+  try {
+    const acct = await aoLookupPhone(phone, aoPhoneCtrl.signal);
+    aoSetPhoneNote(...aoPhoneNoteFor(acct));
+  } catch (e) { if (e.name !== 'AbortError') aoSetPhoneNote(AO_PHONE_HINT); }
+}
+
+(function aoInitPhone() {
+  document.getElementById('aoPhone').addEventListener('input', () => {
+    if (aoSelectedCustomer) return;                       // locked to a picked customer
+    clearTimeout(aoPhoneTimer);
+    if (!document.getElementById('aoPhone').value.trim()) { aoResetPhoneNote(); return; }
+    aoPhoneTimer = setTimeout(aoCheckPhoneLive, 350);
+  });
+})();
+
+
 function aoHideSuggest() {
   const box = document.getElementById('aoSuggest');
   box.style.display = 'none'; box.innerHTML = '';
@@ -2779,6 +2843,7 @@ function aoResetCustomerLock() {
   ['aoLast', 'aoEmail', 'aoPhone', 'aoAddress'].forEach(id => document.getElementById(id).value = '');
   document.getElementById('aoPassword').value = 'admin123';
   document.getElementById('aoProfile').value = '';
+  aoResetPhoneNote();
 }
 
 function aoSelectCustomer(c) {
@@ -3114,8 +3179,6 @@ async function submitAddOrder() {
   document.getElementById('aoError').style.display = 'none';
 
   const val = id => document.getElementById(id).value.trim();
-  if (!val('aoFirst') || !val('aoLast')) { showAoError("Please enter the customer's first and last name."); return; }
-
   const payment = document.getElementById('aoPayment').value;
   const proof   = document.getElementById('aoProof').files[0];
   if (payment === 'app' && !proof) { showAoError('Please upload the proof of payment.'); return; }
@@ -3158,16 +3221,38 @@ async function submitAddOrder() {
     // the server reuses that account and creates / updates nothing.
     form.append('customer[id]', aoSelectedCustomer.id);
   } else {
-    form.append('customer[first_name]', val('aoFirst'));
-    form.append('customer[last_name]',  val('aoLast'));
-    if (val('aoEmail'))   form.append('customer[email]', val('aoEmail'));
-    if (val('aoPhone'))   form.append('customer[contact_number]', val('aoPhone'));
-    if (val('aoAddress')) form.append('customer[address]', val('aoAddress'));
-    form.append('customer[password]', document.getElementById('aoPassword').value || 'admin123');
-    const photo = document.getElementById('aoProfile').files[0];
-    if (photo) form.append('customer[profile_picture]', photo);
-  }
+    // Phone is the only required detail; blank falls back to the default number.
+    const phone = aoNormalizePhone(val('aoPhone')) || AO_DEFAULT_PHONE;
+    if (!/^\+?[0-9]{7,15}$/.test(phone)) { showAoError('Please enter a valid phone number (e.g. 09XXXXXXXXX).'); return; }
 
+    aoSubmitting = true; setAoBusy(true);
+    let acct;
+    try { acct = await aoLookupPhone(phone); }
+    catch (e) { aoSubmitting = false; setAoBusy(false); showAoError(e.message); return; }
+
+    if (acct && !acct.usable) {
+      aoSubmitting = false; setAoBusy(false);
+      showAoError('This contact number belongs to a deactivated account. Please use a different number.');
+      return;
+    }
+
+    if (acct) {
+      // Number already registered: use that account. Nothing typed in the
+      // other customer fields is sent, so nothing on the account changes.
+      form.append('customer[id]', acct.id);
+    } else {
+      // New account. The server requires names when no id is sent, so blank
+      // names fall back to placeholders. Email/address/photo stay optional.
+      form.append('customer[first_name]', val('aoFirst') || 'Customer');
+      form.append('customer[last_name]',  val('aoLast')  || 'Walk-in');
+      if (val('aoEmail'))   form.append('customer[email]', val('aoEmail'));
+      form.append('customer[contact_number]', phone);
+      if (val('aoAddress')) form.append('customer[address]', val('aoAddress'));
+      form.append('customer[password]', document.getElementById('aoPassword').value || 'admin123');
+      const photo = document.getElementById('aoProfile').files[0];
+      if (photo) form.append('customer[profile_picture]', photo);
+    }
+  }
   form.append('payment_method', payment);
   if (payment === 'cash') form.append('payment', paidAmount);
   if (payment === 'app' && proof) form.append('proof_of_payment', proof);

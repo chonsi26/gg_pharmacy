@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\AdminChartController;
+use App\Http\Controllers\AdminCustomerLookupController;
 use App\Http\Controllers\AdminController;
 use App\Http\Controllers\AdminFinancialsController;
 use App\Http\Controllers\AdminInventoryController;
@@ -22,6 +23,7 @@ use App\Http\Controllers\StaffExpiryController;
 use App\Http\Controllers\StaffInventoryController;
 use App\Http\Controllers\StaffNotificationsController;
 use App\Http\Controllers\StaffOrdersController;
+use App\Http\Controllers\StaffCustomerLookupController;
 use App\Http\Controllers\StaffReportsController;
 use App\Http\Controllers\StaffSettingsController;
 use App\Http\Controllers\StaffSearchController;
@@ -43,6 +45,8 @@ Route::middleware(PreventBackHistory::class)->group(function () {
 
 // ── Public ────────────────────────────────────────────────────────────────────
 Route::get('/', [HomeController::class, 'index'])->name('home');
+// Live suggestions for the storefront search bar (JSON).
+Route::get('/search/suggest', [HomeController::class, 'suggest'])->name('home.search.suggest');
 Route::get('/product/{product}', [ProductController::class, 'show'])->name('product.show');
 Route::get('/store-info', [StoreInfoController::class, 'index'])->name('store.info');
 
@@ -162,6 +166,8 @@ Route::prefix('admin')->name('admin.')->middleware(LogAdminActivity::class)->gro
         Route::post('/inventory/set-active', [AdminInventoryController::class, 'setAllActive'])->name('inventory.setActive');
         Route::put('/inventory/{product}', [AdminInventoryController::class, 'update'])->name('inventory.update');
         Route::put('/inventory/{product}/badge', [AdminInventoryController::class, 'updateBadge'])->name('inventory.badge');
+        // Clears products.old_price (the "reset" link beside Selling Price in the Edit modal).
+        Route::delete('/inventory/{product}/old-price', [AdminInventoryController::class, 'resetOldPrice'])->name('inventory.oldPrice.reset');
         Route::delete('/inventory/{product}', [AdminInventoryController::class, 'destroy'])->name('inventory.destroy');
         // ── Categories (managed from the inventory screen's Category modal) ──
         Route::post('/inventory/categories', [AdminInventoryController::class, 'storeCategory'])->name('inventory.categories.store');
@@ -176,6 +182,8 @@ Route::prefix('admin')->name('admin.')->middleware(LogAdminActivity::class)->gro
         Route::get('/orders/data', [AdminOrdersController::class, 'data'])->name('orders.data');
         Route::get('/orders/products', [AdminOrdersController::class, 'products'])->name('orders.products');
         Route::get('/orders/customers', [AdminOrdersController::class, 'customers'])->name('orders.customers');
+        // Add Order modal: does this phone number already belong to an account?
+        Route::get('/orders/customers/by-phone', [AdminCustomerLookupController::class, 'byPhone'])->name('orders.customers.byPhone');
         Route::post('/orders', [AdminOrdersController::class, 'store'])->name('orders.store');
         Route::put('/orders/{order}/confirm', [AdminOrdersController::class, 'confirm'])->name('orders.confirm');
         Route::put('/orders/{order}/ready', [AdminOrdersController::class, 'ready'])->name('orders.ready');
@@ -323,6 +331,8 @@ Route::prefix('staff')->name('staff.')->middleware(LogStaffActivity::class)->gro
         Route::post('/inventory/set-active', [StaffInventoryController::class, 'setAllActive'])->name('inventory.setActive');
         Route::put('/inventory/{product}', [StaffInventoryController::class, 'update'])->name('inventory.update');
         Route::put('/inventory/{product}/badge', [StaffInventoryController::class, 'updateBadge'])->name('inventory.badge');
+        // Clears products.old_price (the "reset" link beside Selling Price in the Edit modal).
+        Route::delete('/inventory/{product}/old-price', [StaffInventoryController::class, 'resetOldPrice'])->name('inventory.oldPrice.reset');
         Route::delete('/inventory/{product}', [StaffInventoryController::class, 'destroy'])->name('inventory.destroy');
         // ── Categories (managed from the inventory screen's Category modal) ──
         Route::post('/inventory/categories', [StaffInventoryController::class, 'storeCategory'])->name('inventory.categories.store');
@@ -339,6 +349,8 @@ Route::prefix('staff')->name('staff.')->middleware(LogStaffActivity::class)->gro
         Route::get('/orders/data', [StaffOrdersController::class, 'data'])->name('orders.data');
         Route::get('/orders/products', [StaffOrdersController::class, 'products'])->name('orders.products');
         Route::get('/orders/customers', [StaffOrdersController::class, 'customers'])->name('orders.customers');
+        // Add Order modal: does this phone number already belong to an account?
+        Route::get('/orders/customers/by-phone', [StaffCustomerLookupController::class, 'byPhone'])->name('orders.customers.byPhone');
         Route::post('/orders', [StaffOrdersController::class, 'store'])->name('orders.store');
         Route::put('/orders/{order}/confirm', [StaffOrdersController::class, 'confirm'])->name('orders.confirm');
         Route::put('/orders/{order}/ready', [StaffOrdersController::class, 'ready'])->name('orders.ready');

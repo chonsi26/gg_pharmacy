@@ -38,6 +38,22 @@
   .search-bar { flex: 1; display: flex; border: 2px solid var(--border); border-radius: 4px; overflow: hidden; max-width: 600px; margin: 0 20px; }
   .search-bar input { flex: 1; padding: 10px 16px; border: none; outline: none; font-size: 13px; color: #999; }
   .search-bar button { background: var(--red); border: none; padding: 0 20px; cursor: pointer; color: #fff; font-size: 16px; }
+  .search-wrap { flex: 1; position: relative; max-width: 600px; margin: 0 20px; display: flex; }
+  .search-wrap .search-bar { flex: 1; max-width: none; margin: 0; }
+  .search-suggest { display: none; position: absolute; top: calc(100% + 4px); left: 0; right: 0; background: #fff; border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 8px 24px rgba(0,0,0,.12); z-index: 1200; max-height: 420px; overflow-y: auto; }
+  .search-suggest.open { display: block; }
+  .search-suggest a { display: flex; align-items: center; gap: 12px; padding: 9px 14px; text-decoration: none; color: #333; border-bottom: 1px solid #f1f1f1; }
+  .search-suggest a:last-child { border-bottom: none; }
+  .search-suggest a:hover, .search-suggest a.active { background: #fff5f5; }
+  .search-suggest .ss-img { width: 38px; height: 38px; flex: none; border-radius: 4px; background: #fafafa; display: flex; align-items: center; justify-content: center; overflow: hidden; color: #ccc; }
+  .search-suggest .ss-img img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  .search-suggest .ss-main { flex: 1; min-width: 0; }
+  .search-suggest .ss-name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .search-suggest .ss-name mark { background: none; color: var(--red); padding: 0; }
+  .search-suggest .ss-sub { font-size: 11px; color: #888; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .search-suggest .ss-price { font-size: 12px; font-weight: 700; color: var(--red); flex: none; }
+  .search-suggest .ss-all { justify-content: center; font-size: 12px; font-weight: 700; color: var(--red); }
+  .search-suggest .ss-empty { padding: 12px 14px; font-size: 12px; color: #888; }
   .header-right { display: flex; align-items: center; gap: 18px; margin-left: auto; }
   .phone-box { display: flex; align-items: center; gap: 10px; }
   .phone-box .ph-icon { color: var(--red); font-size: 22px; }
@@ -277,12 +293,12 @@
   .savings-note { font-size: 12px; color: var(--green); font-weight: 600; margin-top: 6px; }
 
   /* ── QTY & CART ── */
-  .qty-cart-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-  .qty-control { display: flex; align-items: center; border: 2px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .qty-cart-row { display: flex; align-items: center; gap: 12px; flex-wrap: nowrap; }
+  .qty-control { display: flex; align-items: center; border: 2px solid var(--border); border-radius: 8px; overflow: hidden; flex-shrink: 0; }
   .qty-control button { width: 38px; height: 46px; border: none; background: #f5f5f5; font-size: 18px; font-weight: 800; cursor: pointer; color: var(--text); transition: background 0.15s; }
   .qty-control button:hover { background: #eee; }
   .qty-control input { width: 52px; height: 46px; border: none; border-left: 2px solid var(--border); border-right: 2px solid var(--border); text-align: center; font-family: 'Montserrat', sans-serif; font-weight: 700; font-size: 15px; outline: none; }
-  .qty-cart-row .add-cart-main { flex: 1; min-width: 160px; background: var(--red); color: #fff; border: none; border-radius: 8px; height: 46px; font-family: 'Montserrat', sans-serif; font-weight: 800; font-size: 13px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; transition: background 0.2s; }
+  .qty-cart-row .add-cart-main { flex: 1 1 0; min-width: 0; padding: 0 10px; white-space: nowrap; overflow: hidden; background: var(--red); color: #fff; border: none; border-radius: 8px; height: 46px; font-family: 'Montserrat', sans-serif; font-weight: 800; font-size: 13px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; transition: background 0.2s; }
   .qty-cart-row .add-cart-main:hover { background: var(--dark-red); }
   .qty-cart-row .wishlist-btn { width: 46px; height: 46px; border: 2px solid var(--border); border-radius: 8px; background: #fff; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 18px; color: #aaa; transition: all 0.2s; flex-shrink: 0; }
   .qty-cart-row .wishlist-btn:hover, .qty-cart-row .wishlist-btn.active { border-color: var(--red); color: var(--red); }
@@ -292,7 +308,29 @@
   .buy-now-btn { width: 100%; height: 46px; background: var(--green); color: #fff; border: none; border-radius: 8px; font-family: 'Montserrat', sans-serif; font-weight: 800; font-size: 13px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; transition: background 0.2s; }
   .buy-now-btn:hover { background: var(--dark-green); }
   .qty-cart-row .add-cart-main:disabled, .buy-now-btn:disabled { background: #bdbdbd; color: #fff; cursor: not-allowed; }
+  .buy-now-closed-note { margin-top: 8px; font-size: 12px; font-weight: 600; color: var(--red); display: flex; align-items: center; gap: 6px; }
   .qty-control.is-disabled { opacity: 0.5; pointer-events: none; }
+  /* Mobile: keep qty, add-to-cart and wishlist on ONE row — shrink instead of wrapping */
+  @media (max-width: 480px) {
+    .qty-cart-row { gap: 6px; }
+    .qty-control button { width: 30px; }
+    .qty-control input { width: 38px; font-size: 14px; }
+    .qty-cart-row .add-cart-main { font-size: 11px; gap: 5px; padding: 0 6px; }
+    .qty-cart-row .wishlist-btn { width: 40px; }
+  }
+  @media (max-width: 360px) {
+    .qty-control button { width: 26px; }
+    .qty-control input { width: 32px; }
+    .qty-cart-row .add-cart-main { font-size: 10px; letter-spacing: -0.2px; }
+    .qty-cart-row .add-cart-main i { display: none; }
+    .qty-cart-row .wishlist-btn { width: 36px; }
+  }
+  .stock-total { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: #555; margin: 0 0 14px; }
+  .stock-total i { color: var(--green); }
+  .stock-total strong { color: var(--text); font-weight: 800; }
+  .stock-total.low i, .stock-total.low strong { color: #e65100; }
+  .stock-total .stock-limit { display: none; color: #e65100; font-weight: 700; }
+  .stock-total .stock-limit.show { display: inline; }
   .oos-note { background: #ffebee; color: #c62828; border-radius: 8px; padding: 10px 14px; font-size: 12px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
   .rel-card.is-oos .rel-img img { opacity: 0.45; filter: grayscale(1); }
   .rel-img { position: relative; }
@@ -442,6 +480,7 @@
     .header { padding: 10px 16px; flex-wrap: wrap; gap: 10px; }
     .logo img { height: 44px; }
     .search-bar { order: 3; width: 100%; max-width: 100%; margin: 0; flex: none; }
+    .search-wrap { order: 3; width: 100%; max-width: 100%; margin: 0; flex: none; }
     .header-right { margin-left: auto; gap: 12px; }
     .phone-box { display: none; }
     nav { position: relative; }
@@ -523,10 +562,13 @@
       <img src="{{ asset($settings['logo'] ?? 'images/logo.png') }}" alt="{{ $settings['site_name'] ?? 'GG Pharmacy' }}">
     </a>
   </div>
-  <form action="{{ route('home') }}" method="GET" class="search-bar">
-    <input type="text" name="query" value="{{ $searchQuery ?? '' }}" placeholder="Search for Generic and Branded Medicine">
-    <button type="submit"><i class="fas fa-search"></i></button>
-  </form>
+  <div class="search-wrap" id="searchWrap">
+    <form action="{{ route('home') }}" method="GET" class="search-bar">
+      <input type="text" name="query" id="searchInput" value="{{ $searchQuery ?? '' }}" placeholder="Search for Generic and Branded Medicine" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="searchSuggest">
+      <button type="submit"><i class="fas fa-search"></i></button>
+    </form>
+    <div class="search-suggest" id="searchSuggest" role="listbox" data-url="{{ route('home.search.suggest') }}"></div>
+  </div>
   <div class="header-right">
     <div class="phone-box">
       <i class="fas fa-phone-alt ph-icon"></i>
@@ -743,6 +785,15 @@
 
 
 
+      {{-- Total sellable quantity across every unexpired batch of this product
+           (the active batch plus the queued ones). Computed here so the page
+           never depends on a capped value from the controller. --}}
+      @php
+        $availableStock = $product->availableStock();
+        $inStock        = $availableStock > 0;
+        $lowStock       = $inStock && $availableStock <= 10;
+      @endphp
+
       <!-- AVAILABILITY BADGES -->
       <div class="avail-row">
         @if($inStock)
@@ -771,6 +822,14 @@
         @endif
       </div>
 
+      @if($inStock)
+        <div class="stock-total {{ $lowStock ? 'low' : '' }}">
+          <i class="fas fa-boxes"></i>
+          <span><strong id="stockTotal">{{ number_format($availableStock) }}</strong> {{ \Illuminate\Support\Str::plural('unit', $availableStock) }} available{{ $lowStock ? ' — almost gone' : '' }}</span>
+          <span class="stock-limit" id="stockLimitNote">Maximum quantity reached</span>
+        </div>
+      @endif
+
       @unless($inStock)
         <div class="oos-note"><i class="fas fa-exclamation-circle"></i> This product is currently unavailable. Save it to your wishlist and check back soon.</div>
       @endunless
@@ -779,7 +838,7 @@
       <div class="qty-cart-row">
         <div class="qty-control {{ $inStock ? '' : 'is-disabled' }}">
           <button type="button" id="qtyMinus" aria-label="Decrease quantity" @disabled(! $inStock)>−</button>
-          <input type="number" id="qtyInput" value="{{ $inStock ? 1 : 0 }}" min="1" max="{{ min(99, max($availableStock, 1)) }}" data-max="{{ min(99, max($availableStock, 1)) }}" readonly>
+          <input type="number" id="qtyInput" value="{{ $inStock ? 1 : 0 }}" min="1" max="{{ max($availableStock, 1) }}" data-max="{{ max($availableStock, 1) }}" readonly>
           <button type="button" id="qtyPlus" aria-label="Increase quantity" @disabled(! $inStock)>+</button>
         </div>
         @if($inStock)
@@ -800,7 +859,16 @@
           aria-pressed="{{ ($inWishlist ?? false) ? 'true' : 'false' }}"><i class="{{ ($inWishlist ?? false) ? 'fas' : 'far' }} fa-heart"></i></button>
       </div>
 
-      @if($inStock)
+      @php
+        // Pharmacy is closed on Sundays (Philippine time). Change the timezone if needed.
+        $pharmacyClosed = \Carbon\Carbon::now('Asia/Manila')->isSunday();
+      @endphp
+
+      @if($inStock && $pharmacyClosed)
+        {{-- No js-buy-now class, so the click handler never binds to it. --}}
+        <button class="buy-now-btn" type="button" disabled title="The pharmacy is closed on Sundays"><i class="fas fa-clock"></i> BUY NOW</button>
+        <p class="buy-now-closed-note"><i class="fas fa-info-circle"></i> We're closed on Sundays. Buy Now is available again on Monday.</p>
+      @elseif($inStock)
         <button class="buy-now-btn js-buy-now" type="button" data-product-id="{{ $product->id }}" data-qty-target="#qtyInput"><i class="fas fa-bolt"></i> BUY NOW</button>
       @else
         <button class="buy-now-btn" type="button" disabled><i class="fas fa-ban"></i> OUT OF STOCK</button>
@@ -1193,9 +1261,7 @@
 </div>
 
 <!-- SHIPPING BAR -->
-<div class="shipping-bar">
-  {{ $settings['shipping_message'] ?? '' }} &nbsp;<a href="#">Dismiss</a>
-</div>
+
 
 {{-- Shared add-to-cart logic: POSTs to /cart/add, updates .cart-badge elements,
      and fires cart:guest / cart:added / cart:error events on document. --}}
@@ -1206,10 +1272,15 @@
   const qtyInput = document.getElementById('qtyInput');
   document.getElementById('qtyMinus').addEventListener('click', () => {
     if (parseInt(qtyInput.value) > 1) qtyInput.value = parseInt(qtyInput.value) - 1;
+    document.getElementById('stockLimitNote')?.classList.remove('show');
   });
   document.getElementById('qtyPlus').addEventListener('click', () => {
-    const maxQty = parseInt(qtyInput.dataset.max, 10) || 99;   // capped at available stock
+    // Ceiling = total stock across ALL batches; the server rolls over to the
+    // next batch automatically when the active one runs out.
+    const maxQty = parseInt(qtyInput.dataset.max, 10) || 1;
+    const limitNote = document.getElementById('stockLimitNote');
     if (parseInt(qtyInput.value) < maxQty) qtyInput.value = parseInt(qtyInput.value) + 1;
+    if (limitNote) limitNote.classList.toggle('show', parseInt(qtyInput.value) >= maxQty);
   });
 
   // ── Wishlist toggle ─────────────────────────────────────────────────────────
@@ -1505,6 +1576,11 @@
     let pendingBuy = null;
     try { pendingBuy = JSON.parse(localStorage.getItem('pendingBuyNowItem') || 'null'); } catch (e) { pendingBuy = null; }
 
+    @if($pharmacyClosed ?? \Carbon\Carbon::now('Asia/Manila')->isSunday())
+      // Pharmacy is closed today: discard any queued Buy Now instead of submitting it.
+      if (pendingBuy) { localStorage.removeItem('pendingBuyNowItem'); pendingBuy = null; }
+    @endif
+
     if (pendingBuy && pendingBuy.product_id) {
       localStorage.removeItem('pendingBuyNowItem');
       const form = document.createElement('form');
@@ -1545,9 +1621,14 @@
     });
   }
 
-  document.querySelector('.shipping-bar a').addEventListener('click', e => {
-    e.preventDefault(); e.target.closest('.shipping-bar').style.display = 'none';
-  });
+  // Shipping bar isn't rendered on this page, so guard against a null lookup
+  // (an unguarded call here throws and stops the notification code below).
+  const shippingDismiss = document.querySelector('.shipping-bar a');
+  if (shippingDismiss) {
+    shippingDismiss.addEventListener('click', e => {
+      e.preventDefault(); e.target.closest('.shipping-bar').style.display = 'none';
+    });
+  }
 
   // ── Notification dropdown (auth-only) ─────────────────────────────────────
   // Data comes from UserNotificationsController. Priority ("Action needed")
@@ -1683,6 +1764,84 @@
   })();
 </script>
 
+<script>
+// ── Search suggestions (header search bar) ───────────────────────────────
+(function () {
+  const input = document.getElementById('searchInput');
+  const box   = document.getElementById('searchSuggest');
+  const wrap  = document.getElementById('searchWrap');
+  if (!input || !box) return;
+
+  const url = box.dataset.url;
+  const homeUrl = {!! json_encode(route('home')) !!};
+  let timer = null, ctrl = null, items = [], idx = -1;
+
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const mark = (text, term) => {
+    const t = esc(text), q = esc(term).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return q ? t.replace(new RegExp('(' + q + ')', 'ig'), '<mark>$1</mark>') : t;
+  };
+  const close = () => { box.classList.remove('open'); input.setAttribute('aria-expanded', 'false'); idx = -1; };
+
+  function render(list, term) {
+    items = [];
+    if (!list.length) {
+      box.innerHTML = '<div class="ss-empty">No matching products</div>';
+    } else {
+      box.innerHTML = list.map(p => `
+        <a href="${esc(p.url)}" role="option">
+          <span class="ss-img">${(p.images && p.images.length) ? `<img src="${esc(p.images[0])}" data-alts="${esc(JSON.stringify(p.images.slice(1)))}" alt="">` : '<i class="fas fa-box-open"></i>'}</span>
+          <span class="ss-main">
+            <span class="ss-name" style="display:block">${mark(p.name, term)}</span>
+            ${(p.hint || p.generic) ? `<span class="ss-sub" style="display:block">${esc(p.hint || p.generic)}</span>` : ''}
+          </span>
+          <span class="ss-price">${esc(p.price)}</span>
+        </a>`).join('') +
+        `<a href="${esc(homeUrl)}?query=${encodeURIComponent(term)}" class="ss-all">See all results for "${esc(term)}"</a>`;
+      items = [...box.querySelectorAll('a')];
+      // Try the next candidate URL if an image fails; fall back to an icon.
+      box.querySelectorAll('.ss-img img').forEach(img => {
+        img.addEventListener('error', () => {
+          let alts = [];
+          try { alts = JSON.parse(img.dataset.alts || '[]'); } catch (e) {}
+          if (alts.length) { img.dataset.alts = JSON.stringify(alts.slice(1)); img.src = alts[0]; }
+          else { img.replaceWith(Object.assign(document.createElement('i'), { className: 'fas fa-box-open' })); }
+        });
+      });
+    }
+    box.classList.add('open');
+    input.setAttribute('aria-expanded', 'true');
+    idx = -1;
+  }
+
+  function fetchSuggestions() {
+    const term = input.value.trim();
+    if (term.length < 2) { close(); return; }
+    if (ctrl) ctrl.abort();
+    ctrl = new AbortController();
+    fetch(url + '?query=' + encodeURIComponent(term), { signal: ctrl.signal, headers: { 'Accept': 'application/json' } })
+      .then(r => r.ok ? r.json() : [])
+      .then(list => { if (input.value.trim() === term) render(list, term); })
+      .catch(e => { if (e.name !== 'AbortError') close(); });
+  }
+
+  input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(fetchSuggestions, 200); });
+  input.addEventListener('focus', () => { if (input.value.trim().length >= 2 && box.innerHTML) box.classList.add('open'); });
+  input.addEventListener('keydown', e => {
+    if (!box.classList.contains('open') || !items.length) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      idx = (idx + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+      items.forEach((a, i) => a.classList.toggle('active', i === idx));
+      items[idx].scrollIntoView({ block: 'nearest' });
+    } else if (e.key === 'Enter' && idx >= 0) {
+      e.preventDefault();
+      window.location = items[idx].href;
+    } else if (e.key === 'Escape') { close(); }
+  });
+  document.addEventListener('click', e => { if (!wrap.contains(e.target)) close(); });
+})();
+</script>
 
 </body>
 </html>

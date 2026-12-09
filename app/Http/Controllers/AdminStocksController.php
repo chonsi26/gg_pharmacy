@@ -253,6 +253,9 @@ class AdminStocksController extends Controller
                 return [
                     'id'         => $product->id,
                     'name'       => $product->name,
+                    'generic_name' => $product->generic_name,
+                    'form'       => $product->form,
+                    'code_name'  => $product->code_name,
                     'image'      => $this->productImageUrl($product->image),
                     'status'     => $activeStock ? 'In Stock' : 'Out of Stock',
                     'quantity'   => $activeStock->quantity ?? 0,
@@ -342,14 +345,19 @@ class AdminStocksController extends Controller
      */
     private function validatedStockData(Request $request): array
     {
-        return $request->validate([
+        $data = $request->validate([
             'product_id'          => ['required', 'integer', 'exists:products,id'],
             'supplier'            => ['nullable', 'string', 'max:255'],
             'quantity'            => ['required', 'integer', 'min:0'],
-            'unit_cost'           => ['required', 'numeric', 'min:0'],
+            'unit_cost'           => ['nullable', 'numeric', 'min:0'],
             'manufacturing_date'  => ['nullable', 'date'],
             'expiry_date'         => ['nullable', 'date'],
             'is_active'           => ['nullable', 'boolean'],
         ]);
+
+        // Unit cost is optional; the column is NOT NULL, so store 0 when left blank.
+        $data['unit_cost'] = $data['unit_cost'] ?? 0;
+
+        return $data;
     }
 }

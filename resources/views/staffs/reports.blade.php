@@ -6,6 +6,7 @@
 <meta name="csrf-token" content="{{ csrf_token() }}">
 <title>{{ $siteName }} — Reports</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
 <style>
@@ -338,6 +339,15 @@ td.strong { font-weight:700; }
 .pill { display:inline-flex; align-items:center; padding:3px 10px; border-radius:999px; font-size:11px; font-weight:700; white-space:nowrap; background:var(--blue-light); color:var(--blue); }
 .muted { color:var(--muted); }
 .empty { padding:40px 20px; text-align:center; color:var(--subtle); font-size:13px; font-weight:600; }
+/* Inventory + Sales tables: fit every column in the card (no sideways scroll on desktop) */
+table.fit { table-layout:fixed; }
+table.fit thead th { white-space:normal; line-height:1.25; padding:11px 8px; vertical-align:bottom; }
+table.fit tbody td { padding:12px 8px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+table.fit thead th:first-child, table.fit tbody td:first-child { padding-left:16px; }
+table.fit thead th:last-child, table.fit tbody td:last-child { padding-right:16px; }
+table.fit .pill { max-width:100%; }
+table.fit .pill > span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+@media (max-width:900px) { table.fit { min-width:860px; } }
 
 .pager { border-radius:0 0 12px 12px; display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; padding:12px 20px; border-top:1px solid var(--border); background:var(--surface2); }
 .pager-info { font-size:12px; color:var(--muted); }
@@ -386,7 +396,8 @@ td.strong { font-weight:700; }
   /* Table tools: search on its own row, Category + Brand side by side, Sort full width */
   .card-tools { display:grid; grid-template-columns:1fr 1fr; gap:8px; width:100%; }
   .card-tools input.tbl-search,
-  .card-tools #sortProducts { grid-column:1 / -1; }
+  .card-tools #sortInventory,
+  .card-tools #sortSales { grid-column:1 / -1; }
   .card-tools input.tbl-search, .card-tools select { width:100%; min-width:0; height:38px; font-size:14px; }
 }
 </style>
@@ -510,24 +521,24 @@ td.strong { font-weight:700; }
   <div class="page-head">
     <div>
       <h1>Reports</h1>
-      <p id="periodLabel">Product, brand and category performance.</p>
+      <p id="periodLabel">Product performance.</p>
     </div>
-    <div class="head-tools">
-      <div class="period-switch" id="periodSwitch">
-        <button data-period="week">This Week</button>
-        <button data-period="month">This Month</button>
-        <button data-period="all" class="active">All Time</button>
-      </div>
-      <div class="export-menu">
+<div class="head-tools">
+        <div class="period-switch" id="periodSwitch">
+      <button data-period="week">This Week</button>
+      <button data-period="month">This Month</button>
+      <button data-period="all" class="active">All Time</button>
+    </div>
+    <div class="export-menu">
         <button class="btn-export" type="button" aria-haspopup="true">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
           Export To
           <svg class="caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
         </button>
         <div class="export-list" role="menu">
-          <button type="button" role="menuitem" data-export="all" data-format="csv">
+          <button type="button" role="menuitem" data-export="all" data-format="xlsx">
             <svg class="ico-csv" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/></svg>
-            <span>Export CSV<small>All tables in one file</small></span>
+            <span>Export Excel<small>Inventory &amp; Sales in separate sheets</small></span>
           </button>
           <button type="button" role="menuitem" data-export="all" data-format="pdf">
             <svg class="ico-pdf" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M9 15h1.5a1.5 1.5 0 0 0 0-3H9v5"/></svg>
@@ -561,77 +572,62 @@ td.strong { font-weight:700; }
     </div>
   </div>
 
-  <!-- PRODUCTS -->
+  <!-- INVENTORY -->
   <div class="card">
     <div class="card-head">
-      <div><h3>Products</h3><small id="productsSub"></small></div>
+      <div><h3>Inventory</h3><small id="invSub"></small></div>
       <div class="card-tools">
-        <input type="text" class="tbl-search" id="tableSearch" placeholder="Filter products…" aria-label="Filter products table">
-        <select id="filterCategory"><option value="">All Categories</option></select>
-        <select id="filterBrand"><option value="">All Brands</option></select>
-        <select id="sortProducts" aria-label="Sort products">
+        <input type="text" class="tbl-search" id="invSearch" placeholder="Filter products…" aria-label="Filter inventory table">
+        <select id="invCategory"><option value="">All Categories</option></select>
+        <select id="invBrand"><option value="">All Brands</option></select>
+        <select id="sortInventory" aria-label="Sort inventory">
           <option value="az">Sort: A-Z</option>
-          <option value="purchases">Sort: Most Total Purchases</option>
+          <option value="qty">Sort: Most Remaining Quantity</option>
+          <option value="low">Sort: Lowest Remaining Quantity</option>
         </select>
       </div>
     </div>
     <div class="table-wrap">
-      <table>
+      <table class="fit">
+        <colgroup><col style="width:20%"><col style="width:12%"><col style="width:12%"><col style="width:9%"><col style="width:9%"><col style="width:10%"><col style="width:10%"><col style="width:9%"><col style="width:9%"></colgroup>
         <thead>
           <tr>
-            <th>Product</th><th>Category</th><th>Brand</th>
-            <th class="num">Total Stocks</th><th class="num">Total Stock Quantity</th>
-            <th class="num">Total Purchases</th><th class="num">Total Sales</th>
+            <th>Product</th><th>Category</th><th>Brand</th>            <th class="num">Total Stocks</th><th class="num">Remaining Stocks</th>            <th class="num">Total Stock Quantity</th><th class="num">Remaining Stock Quantity</th>            <th class="num">Expiring Soon</th><th class="num">Expired Quantity</th>
           </tr>
         </thead>
-        <tbody id="productsBody"></tbody>
+        <tbody id="invBody"></tbody>
       </table>
     </div>
-    <div class="pager" id="productsPager"></div>
+    <div class="pager" id="invPager"></div>
   </div>
 
-  <!-- BRANDS -->
+  <!-- SALES -->
   <div class="card">
     <div class="card-head">
-      <div><h3>Brands</h3><small id="brandsSub"></small></div>
+      <div><h3>Sales</h3><small id="salesSub"></small></div>
       <div class="card-tools">
-        <input type="text" class="tbl-search" id="brandSearch" placeholder="Filter brands…" aria-label="Filter brands table">
+        <input type="text" class="tbl-search" id="salesSearch" placeholder="Filter products…" aria-label="Filter sales table">
+        <select id="salesCategory"><option value="">All Categories</option></select>
+        <select id="salesBrand"><option value="">All Brands</option></select>
+        <select id="sortSales" aria-label="Sort sales">
+          <option value="az">Sort: A-Z</option>
+          <option value="purchases">Sort: Most Total Purchases</option>
+          <option value="sales">Sort: Highest Total Sales</option>
+        </select>
       </div>
     </div>
     <div class="table-wrap">
-      <table>
+      <table class="fit">
+        <colgroup><col style="width:19%"><col style="width:11%"><col style="width:11%"><col style="width:7%"><col style="width:8%"><col style="width:7%"><col style="width:12%"><col style="width:12%"><col style="width:13%"></colgroup>
         <thead>
           <tr>
-            <th>Brand</th><th class="num">Total Products</th><th class="num">Total Purchases</th>
-            <th>Most Sold Product</th><th class="num">Total Sales</th>
+            <th>Product</th><th>Category</th><th>Brand</th>            <th class="num">Total Orders</th><th class="num">Total Purchases</th>            <th class="num">Units Sold</th><th class="num">Total Stock Unit Cost</th>            <th class="num">Total Sales</th><th class="num">Gross Profit</th>
           </tr>
         </thead>
-        <tbody id="brandsBody"></tbody>
+        <tbody id="salesBody"></tbody>
       </table>
     </div>
-    <div class="pager" id="brandsPager"></div>
-  </div>
-
-  <!-- CATEGORIES -->
-  <div class="card">
-    <div class="card-head">
-      <div><h3>Categories</h3><small id="categoriesSub"></small></div>
-      <div class="card-tools">
-        <input type="text" class="tbl-search" id="categorySearch" placeholder="Filter categories…" aria-label="Filter categories table">
-      </div>
-    </div>
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Category</th><th class="num">Total Products</th><th class="num">Total Brands</th>
-            <th class="num">Total Purchases</th><th class="num">Total Sales</th><th>Most Sold Product</th>
-          </tr>
-        </thead>
-        <tbody id="categoriesBody"></tbody>
-      </table>
-    </div>
-    <div class="pager" id="categoriesPager"></div>
+    <div class="pager" id="salesPager"></div>
   </div>
 
   <div class="footer">{{ $siteName }} Inventory System &nbsp;·&nbsp; Zone 2, Sogod, Southern Leyte &nbsp;·&nbsp; Staff Access Only</div>
@@ -839,7 +835,7 @@ overlay.addEventListener('click', () => { sidebar.classList.remove('open'); over
 const DATA_URL = @json(route('staff.reports.data'));
 const INVENTORY_URL = @json(route('staff.inventory'));
 let period = 'all';
-let productRows = [], brandRows = [], categoryRows = [], totals = {products:0,purchases:0,unitsSold:0,sales:0}, periodLabel = 'All time';
+let productRows = [], totals = {products:0,purchases:0,unitsSold:0,sales:0,stockCost:0,profit:0}, periodLabel = 'All time';
 
 const peso = n => '₱' + Number(n).toLocaleString('en-US', { minimumFractionDigits:2, maximumFractionDigits:2 });
 const int  = n => Number(n).toLocaleString('en-US');
@@ -853,7 +849,7 @@ async function loadData() {
     });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const d = await res.json();
-    productRows = d.products; brandRows = d.brands; categoryRows = d.categories;
+    productRows = d.products;
     totals = d.totals; periodLabel = d.label;
   } catch (err) {
     showToast('Could not load report data.');
@@ -902,10 +898,12 @@ function makeTable({ bodyId, pagerId, getRows, renderRow, colSpan, emptyText }) 
   return t;
 }
 
-/* ── Filters (products table) ──────────────────────── */
-const searchInput = document.getElementById('tableSearch');
-const filterCategory = document.getElementById('filterCategory');
-const filterBrand = document.getElementById('filterBrand');
+/* ── Filters (inventory + sales tables) ────────────── */
+const $id = id => document.getElementById(id);
+const FILTERS = {
+  inv:   { search:$id('invSearch'),   category:$id('invCategory'),   brand:$id('invBrand'),   sort:$id('sortInventory') },
+  sales: { search:$id('salesSearch'), category:$id('salesCategory'), brand:$id('salesBrand'), sort:$id('sortSales') }
+};
 
 function populateFilters() {
   const fill = (el, values, label) => {
@@ -913,101 +911,86 @@ function populateFilters() {
     el.innerHTML = `<option value="">${label}</option>` + [...new Set(values)].sort().map(v => `<option>${esc(v)}</option>`).join('');
     el.value = [...el.options].some(o => o.value === keep) ? keep : '';
   };
-  fill(filterCategory, productRows.map(p => p.category), 'All Categories');
-  fill(filterBrand, productRows.map(p => p.brand), 'All Brands');
+  Object.values(FILTERS).forEach(f => {
+    fill(f.category, productRows.map(p => p.category), 'All Categories');
+    fill(f.brand, productRows.map(p => p.brand), 'All Brands');
+  });
 }
 
-const sortProducts = document.getElementById('sortProducts');
+const num = v => Number(v) || 0;
+const byName = (x, y) => String(x.name).localeCompare(String(y.name), undefined, { sensitivity:'base', numeric:true });
 
-function filteredProducts() {
-  const q = searchInput.value.trim().toLowerCase();
+function filteredRows(key) {
+  const f = FILTERS[key];
+  const q = f.search.value.trim().toLowerCase();
   const rows = productRows.filter(p =>
-    (!filterCategory.value || p.category === filterCategory.value) &&
-    (!filterBrand.value || p.brand === filterBrand.value) &&
+    (!f.category.value || p.category === f.category.value) &&
+    (!f.brand.value || p.brand === f.brand.value) &&
     (!q || `${p.name} ${p.category} ${p.brand}`.toLowerCase().includes(q))
   );
-  const byName = (x, y) => String(x.name).localeCompare(String(y.name), undefined, { sensitivity:'base', numeric:true });
-  if (sortProducts.value === 'purchases') {
-    // Most total purchases first; ties fall back to A-Z
-    rows.sort((x, y) => (Number(y.totalPurchases) || 0) - (Number(x.totalPurchases) || 0) || byName(x, y));
-  } else {
-    rows.sort(byName);
-  }
+  const sort = f.sort.value;
+  // Ties always fall back to A-Z
+  if (key === 'inv' && sort === 'qty')            rows.sort((x, y) => num(y.qty) - num(x.qty) || byName(x, y));
+  else if (key === 'inv' && sort === 'low')       rows.sort((x, y) => num(x.qty) - num(y.qty) || byName(x, y));
+  else if (key === 'sales' && sort === 'purchases') rows.sort((x, y) => num(y.totalPurchases) - num(x.totalPurchases) || byName(x, y));
+  else if (key === 'sales' && sort === 'sales')   rows.sort((x, y) => num(y.sales) - num(x.sales) || byName(x, y));
+  else rows.sort(byName);
   return rows;
 }
 
-const brandSearchInput = document.getElementById('brandSearch');
-const categorySearchInput = document.getElementById('categorySearch');
+/* Rows included in exports: inventory = products that received stock in the
+   selected period; sales = products with at least one purchase, sale or stock
+   cost in it. The on-screen tables are unchanged. */
+const exportableInventory = () => filteredRows('inv').filter(p => num(p.stocks) > 0);
+const exportableSales     = () => filteredRows('sales').filter(p => num(p.totalPurchases) > 0 || num(p.sales) > 0 || num(p.stockCost) > 0);
 
-function filteredBrands() {
-  const q = brandSearchInput.value.trim().toLowerCase();
-  return brandRows.filter(b => !q || `${b.brand} ${b.mostSold}`.toLowerCase().includes(q));
-}
-function filteredCategories() {
-  const q = categorySearchInput.value.trim().toLowerCase();
-  return categoryRows.filter(c => !q || `${c.category} ${c.mostSold}`.toLowerCase().includes(q));
-}
+const productLink = p => `<a class="product-link" href="${esc(INVENTORY_URL)}?open=${encodeURIComponent(p.id)}" title="View in Inventory">${esc(p.name)}</a>`;
 
-/* Products included in exports: only those with at least one purchase in the
-   selected period (week / month / all time). Zero-purchase products are skipped.
-   The on-screen table is unchanged. */
-function exportableProducts() {
-  return filteredProducts().filter(p => Number(p.totalPurchases) > 0);
-}
-/* Same rule for brands and categories: no Total Purchases = not exported. */
-const exportableBrands     = () => filteredBrands().filter(b => Number(b.totalPurchases) > 0);
-const exportableCategories = () => filteredCategories().filter(c => Number(c.totalPurchases) > 0);
-
-const productsTable = makeTable({
-  bodyId:'productsBody', pagerId:'productsPager', colSpan:7, emptyText:'No products match your search.',
-  getRows: filteredProducts,
+const inventoryTable = makeTable({
+  bodyId:'invBody', pagerId:'invPager', colSpan:9, emptyText:'No products match your search.',
+  getRows: () => filteredRows('inv'),
   renderRow: p => `<tr>
-    <td class="strong"><a class="product-link" href="${esc(INVENTORY_URL)}?open=${encodeURIComponent(p.id)}" title="View in Inventory">${esc(p.name)}</a></td>
-    <td><span class="pill">${esc(p.category)}</span></td>
+    <td class="strong">${productLink(p)}</td>
+    <td><span class="pill"><span>${esc(p.category)}</span></span></td>
     <td>${esc(p.brand)}</td>
     <td class="num">${int(p.stocks)}</td>
+    <td class="num">${int(p.remainingStocks)}</td>
+    <td class="num">${int(p.stockQty)}</td>
     <td class="num">${int(p.qty)}</td>
+    <td class="num">${int(p.expiringSoon)}</td>
+    <td class="num">${int(p.expiredQty)}</td>
+  </tr>`
+});
+
+const salesTable = makeTable({
+  bodyId:'salesBody', pagerId:'salesPager', colSpan:9, emptyText:'No products match your search.',
+  getRows: () => filteredRows('sales'),
+  renderRow: p => `<tr>
+    <td class="strong">${productLink(p)}</td>
+    <td><span class="pill"><span>${esc(p.category)}</span></span></td>
+    <td>${esc(p.brand)}</td>
+    <td class="num">${int(p.unitsSold)}</td>
     <td class="num">${int(p.totalPurchases)}</td>
+    <td class="num">${int(p.unitsPickedUp)}</td>
+    <td class="num">${peso(p.stockCost)}</td>
     <td class="num strong">${peso(p.sales)}</td>
-  </tr>`
-});
-
-const brandsTable = makeTable({
-  bodyId:'brandsBody', pagerId:'brandsPager', colSpan:5, emptyText:'No brands match your search.',
-  getRows: filteredBrands,
-  renderRow: b => `<tr>
-    <td class="strong">${esc(b.brand)}</td>
-    <td class="num">${int(b.totalProducts)}</td>
-    <td class="num">${int(b.totalPurchases)}</td>
-    <td>${esc(b.mostSold)}</td>
-    <td class="num strong">${peso(b.sales)}</td>
-  </tr>`
-});
-
-const categoriesTable = makeTable({
-  bodyId:'categoriesBody', pagerId:'categoriesPager', colSpan:6, emptyText:'No categories match your search.',
-  getRows: filteredCategories,
-  renderRow: c => `<tr>
-    <td class="strong">${esc(c.category)}</td>
-    <td class="num">${int(c.totalProducts)}</td>
-    <td class="num">${int(c.totalBrands)}</td>
-    <td class="num">${int(c.totalPurchases)}</td>
-    <td class="num strong">${peso(c.sales)}</td>
-    <td>${esc(c.mostSold)}</td>
+    <td class="num">${peso(p.profit)}</td>
   </tr>`
 });
 
 /* ── Render everything ─────────────────────────────── */
 function renderAll() {
-  document.getElementById('periodLabel').textContent = `Product, brand and category performance — ${periodLabel}.`;
-  ['productsSub','brandsSub','categoriesSub'].forEach(id => document.getElementById(id).textContent = periodLabel);
+  document.getElementById('periodLabel').textContent = `Inventory and sales performance — ${periodLabel}.`;
+  document.getElementById('invSub').textContent = periodLabel;
+  document.getElementById('salesSub').textContent = periodLabel;
 
   document.getElementById('statProducts').textContent  = int(totals.products);
   document.getElementById('statPurchases').textContent = int(totals.purchases);
   document.getElementById('statUnitsSold').textContent = int(totals.unitsSold);
   document.getElementById('statSales').textContent     = peso(totals.sales);
 
-  productsTable.render(); brandsTable.render(); categoriesTable.render();
+  inventoryTable.render();
+  salesTable.render();
 }
 
 document.getElementById('periodSwitch').addEventListener('click', e => {
@@ -1015,14 +998,14 @@ document.getElementById('periodSwitch').addEventListener('click', e => {
   if (!b) return;
   period = b.dataset.period;
   document.querySelectorAll('#periodSwitch button').forEach(x => x.classList.toggle('active', x === b));
-  productsTable.page = brandsTable.page = categoriesTable.page = 1;
+  inventoryTable.page = 1;
+  salesTable.page = 1;
   loadData();
 });
 
-[searchInput, filterCategory, filterBrand, sortProducts].forEach(el => el.addEventListener(el.tagName === 'INPUT' ? 'input' : 'change', () => { productsTable.page = 1; productsTable.render(); }));
-
-brandSearchInput.addEventListener('input', () => { brandsTable.page = 1; brandsTable.render(); });
-categorySearchInput.addEventListener('input', () => { categoriesTable.page = 1; categoriesTable.render(); });
+[['inv', inventoryTable], ['sales', salesTable]].forEach(([key, table]) => {
+  Object.values(FILTERS[key]).forEach(el => el.addEventListener(el.tagName === 'INPUT' ? 'input' : 'change', () => { table.page = 1; table.render(); }));
+});
 
 /* ── CSV export (exports all rows, not just the current page) ── */
 function csvCell(v) {
@@ -1040,24 +1023,19 @@ function downloadCsv(filename, header, rows) {
 }
 function showToast(msg) {
   const t = document.getElementById('toast');
-  document.getElementById('toastMsg').textContent = msg;
-  t.classList.add('on');
+  t.textContent = msg; t.classList.add('on');
   clearTimeout(showToast._t);
   showToast._t = setTimeout(() => t.classList.remove('on'), 2400);
 }
 
 const EXPORTS = {
-  products: () => ({
-    header: ['Product','Category','Brand','Total Stocks','Total Stock Quantity','Total Purchases','Total Sales'],
-    rows: exportableProducts().map(p => [p.name, p.category, p.brand, p.stocks, p.qty, p.totalPurchases, p.sales.toFixed(2)])
+  inventory: () => ({
+    header: ['Product','Category','Brand','Total Stocks','Remaining Stocks','Total Stock Quantity','Remaining Stock Quantity','Expiring Soon','Expired Quantity'],
+    rows: exportableInventory().map(p => [p.name, p.category, p.brand, p.stocks, p.remainingStocks, p.stockQty, p.qty, p.expiringSoon, p.expiredQty])
   }),
-  brands: () => ({
-    header: ['Brand','Total Products','Total Purchases','Most Sold Product','Total Sales'],
-    rows: exportableBrands().map(b => [b.brand, b.totalProducts, b.totalPurchases, b.mostSold, b.sales.toFixed(2)])
-  }),
-  categories: () => ({
-    header: ['Category','Total Products','Total Brands','Total Purchases','Total Sales','Most Sold Product'],
-    rows: exportableCategories().map(c => [c.category, c.totalProducts, c.totalBrands, c.totalPurchases, c.sales.toFixed(2), c.mostSold])
+  sales: () => ({
+    header: ['Product','Category','Brand','Total Orders','Total Purchases','Units Sold','Total Stock Unit Cost','Total Sales','Gross Profit'],
+    rows: exportableSales().map(p => [p.name, p.category, p.brand, p.unitsSold, p.totalPurchases, p.unitsPickedUp, num(p.stockCost).toFixed(2), num(p.sales).toFixed(2), num(p.profit).toFixed(2)])
   })
 };
 
@@ -1087,29 +1065,34 @@ function runExport(key, format) {
   return format === 'pdf' ? exportPdf() : exportCsv();
 }
 
-/* ── One CSV with all three tables (all rows, not just the current page) ── */
+/* ── One workbook: Inventory and Sales each on their own sheet (all rows, not just the current page) ── */
 function exportCsv() {
+  if (typeof XLSX === 'undefined') { showToast('Excel library failed to load. Please refresh and try again.'); return; }
   const stamp = new Date().toISOString().slice(0, 10);
-  const sections = [['Products','products'], ['Brands','brands'], ['Categories','categories']];
-  const lines = [
-    [SITE_NAME + ' - Reports'],
-    ['Period', periodLabel],
-    ['Generated', new Date().toLocaleString('en-US')]
-  ];
+  const sections = [['Inventory','inventory'], ['Sales','sales']];
+  const wb = XLSX.utils.book_new();
   let total = 0;
   sections.forEach(([label, key]) => {
     const { header, rows } = EXPORTS[key]();
     total += rows.length;
-    lines.push([], [label.toUpperCase()], header, ...rows);
+    // First 3 columns (Product, Category, Brand) stay text; the rest become real numbers
+    const body = rows.map(r => r.map((v, i) => (i >= 3 && v !== '' && v !== null && !isNaN(Number(v))) ? Number(v) : v));
+    const aoa = [
+      [SITE_NAME + ' - ' + label + ' Report'],
+      ['Period', periodLabel],
+      ['Generated', new Date().toLocaleString('en-US')],
+      [],
+      header,
+      ...body
+    ];
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    ws['!cols'] = header.map((h, c) => ({
+      wch: Math.min(40, Math.max(String(h).length, ...body.map(r => String(r[c] ?? '').length)) + 2)
+    }));
+    XLSX.utils.book_append_sheet(wb, ws, label);
   });
-  const csv = lines.map(r => r.map(csvCell).join(',')).join('\r\n');
-  const blob = new Blob(['\uFEFF' + csv], { type:'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url; a.download = `pharmacy-report-${period}-${stamp}.csv`;
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 500);
-  showToast(`Exported ${total} rows (3 tables) to CSV.`);
+  XLSX.writeFile(wb, `pharmacy-report-${period}-${stamp}.xlsx`);
+  showToast(`Exported ${total} rows to Excel (Inventory and Sales sheets).`);
 }
 
 /* PDF-BEGIN ── PDF export (written summary + data table) ─────────────── */
@@ -1129,113 +1112,72 @@ const sumBy    = (rows, k) => rows.reduce((a, r) => a + Number(r[k] || 0), 0);
 const maxBy    = (rows, k) => rows.reduce((best, r) => (!best || Number(r[k]) > Number(best[k]) ? r : best), null);
 
 /* Each builder returns the sentences + table for one report. */
-const PDF_REPORTS = {
-  products() {
-    const rows = exportableProducts();
-    const sold = sumBy(rows, 'unitsSold'), bought = sumBy(rows, 'purchases'), purchased = sumBy(rows, 'totalPurchases');
-    const sales = sumBy(rows, 'sales'), onHand = sumBy(rows, 'qty'), batches = sumBy(rows, 'stocks');
-    const outOfStock = rows.filter(r => Number(r.qty) === 0).length;
-    const topRev = maxBy(rows, 'sales'), topUnits = maxBy(rows, 'unitsSold');
+const activeFilters = key => {
+  const f = FILTERS[key], out = [];
+  if (f.category.value) out.push(`category "${f.category.value}"`);
+  if (f.brand.value)    out.push(`brand "${f.brand.value}"`);
+  if (f.search.value.trim()) out.push(`search "${f.search.value.trim()}"`);
+  return out;
+};
 
-    const filters = [];
-    if (filterCategory.value) filters.push(`category "${filterCategory.value}"`);
-    if (filterBrand.value)    filters.push(`brand "${filterBrand.value}"`);
-    if (searchInput.value.trim()) filters.push(`search "${searchInput.value.trim()}"`);
+const PDF_REPORTS = {
+  inventory() {
+    const rows = exportableInventory();
+    const batches = sumBy(rows, 'stocks'), remBatches = sumBy(rows, 'remainingStocks');
+    const received = sumBy(rows, 'stockQty'), onHand = sumBy(rows, 'qty');
+    const soon = sumBy(rows, 'expiringSoon'), expired = sumBy(rows, 'expiredQty');
+    const outOfStock = rows.filter(r => num(r.qty) === 0).length;
+    const filters = activeFilters('inv');
 
     const p = [];
-    p.push(`This Product Performance Report summarizes ${count(rows.length, 'product')} from the ${SITE_NAME} inventory for the period: ${periodLabel}.` +
-      (filters.length ? ` The figures are limited to the current filters (${filters.join(', ')}).` : ' All products with at least one purchase in this period are included; products with no purchases are omitted.'));
+    p.push(`This Inventory Report covers ${count(rows.length, 'product')} from the ${SITE_NAME} inventory that received stock in the period: ${periodLabel}.` +
+      (filters.length ? ` The figures are limited to the current filters (${filters.join(', ')}).` : ''));
     if (!rows.length) {
-      p.push('No products with purchases matched the selected period and filters, so there is no data to report.');
+      p.push('No stock was received for the selected period and filters, so there is no inventory data to report.');
     } else {
-      p.push(`Within this period, ${count(bought, 'stock record')} were purchased, customers placed ${count(sold, 'product order')} with ${count(purchased, 'unit')} purchased in total (excluding cancelled orders); completed (picked up) orders generated total sales of ${pdfPeso(sales)}.`);
+      p.push(`${count(batches, 'stock batch', 'stock batches')} were received for ${count(received, 'unit')} in total, and ${count(remBatches, 'batch', 'batches')} with ${count(onHand, 'unit')} remain available for sale.`);
+      p.push((soon ? `${count(soon, 'available batch', 'available batches')} will expire within 30 days. ` : 'No available batch expires within 30 days. ') +
+        (expired ? `${count(expired, 'unit')} sit in expired batches. ` : 'No units sit in expired batches. ') +
+        (outOfStock ? `${count(outOfStock, 'product')} ${outOfStock === 1 ? 'has' : 'have'} no remaining stock and may need to be replenished.` : 'Every listed product still has stock remaining.'));
+    }
+    return {
+      title: 'Inventory Report',
+      paragraphs: p,
+      head: ['Product', 'Category', 'Brand', 'Total Stocks', 'Remaining Stocks', 'Total Stock Qty', 'Remaining Qty', 'Expiring Soon', 'Expired Qty'],
+      body: rows.map(r => [r.name, r.category, r.brand, int(r.stocks), int(r.remainingStocks), int(r.stockQty), int(r.qty), int(r.expiringSoon), int(r.expiredQty)]),
+      foot: ['Total', '', '', int(batches), int(remBatches), int(received), int(onHand), int(soon), int(expired)],
+      numCols: [3, 4, 5, 6, 7, 8],
+      widths: { 0: 34 }
+    };
+  },
+
+  sales() {
+    const rows = exportableSales();
+    const ordersN = sumBy(rows, 'unitsSold'), purchased = sumBy(rows, 'totalPurchases'), pickedUp = sumBy(rows, 'unitsPickedUp');
+    const cost = sumBy(rows, 'stockCost'), sales = sumBy(rows, 'sales'), profit = sumBy(rows, 'profit');
+    const topRev = maxBy(rows, 'sales'), topUnits = maxBy(rows, 'unitsSold');
+    const filters = activeFilters('sales');
+
+    const p = [];
+    p.push(`This Sales Report summarizes ${count(rows.length, 'product')} from the ${SITE_NAME} inventory for the period: ${periodLabel}.` +
+      (filters.length ? ` The figures are limited to the current filters (${filters.join(', ')}).` : ' Products with no purchases, sales or stock cost in this period are omitted.'));
+    if (!rows.length) {
+      p.push('No products with sales activity matched the selected period and filters, so there is no data to report.');
+    } else {
+      p.push(`Customers placed ${count(ordersN, 'product order')} for ${count(purchased, 'unit')} purchased in total (excluding cancelled orders). Completed (picked up) orders covered ${count(pickedUp, 'unit')} and generated total sales of ${pdfPeso(sales)}, with a gross profit of ${pdfPeso(profit)}. Stock bought in this period had a total unit cost of ${pdfPeso(cost)}.`);
       p.push(topRev && topRev.sales > 0
         ? `The highest-earning product was ${topRev.name} with ${pdfPeso(topRev.sales)} in sales` +
           (topUnits && topUnits.id !== topRev.id && topUnits.unitsSold > 0 ? `, while ${topUnits.name} had the most orders (${int(topUnits.unitsSold)}).` : '.')
         : 'No completed sales were recorded for these products in this period.');
-      p.push(`Current stock on hand stands at ${count(onHand, 'unit')} across ${count(batches, 'stock batch', 'stock batches')}. ` +
-        (outOfStock ? `${count(outOfStock, 'product')} ${outOfStock === 1 ? 'has' : 'have'} no stock on hand and may need to be replenished. ` : 'Every listed product currently has stock on hand. ') +
-        'Stock figures are a snapshot as of the date of this report and are not affected by the selected period.');
     }
     return {
-      title: 'Product Performance Report',
+      title: 'Sales Report',
       paragraphs: p,
-      kpis: [['Products', int(rows.length)], ['Stocks Purchased', int(bought)], ['Total Products Orders', int(sold)], ['Total Sales', pdfPeso(sales)]],
-      head: ['Product', 'Category', 'Brand', 'Stocks', 'Stock Qty', 'Total Purchases', 'Total Sales (PHP)'],
-      body: rows.map(r => [r.name, r.category, r.brand, int(r.stocks), int(r.qty), int(r.totalPurchases), pdfMoney(r.sales)]),
-      foot: ['Total', '', '', int(batches), int(onHand), int(purchased), pdfMoney(sales)],
-      numCols: [3, 4, 5, 6],
-      widths: { 0: 44 }
-    };
-  },
-
-  brands() {
-    const rows = exportableBrands();
-    const sales = sumBy(rows, 'sales'), ordered = sumBy(rows, 'totalPurchases'), prods = sumBy(rows, 'totalProducts');
-    const topSales = maxBy(rows, 'sales'), topBuy = maxBy(rows, 'totalPurchases');
-    const idle = rows.filter(r => Number(r.sales) === 0).length;
-
-    const p = [];
-    p.push(`This Brand Performance Report compares ${count(rows.length, 'brand')} with purchases at ${SITE_NAME} for the period: ${periodLabel}. Together they cover ${count(prods, 'product')}, with ${count(ordered, 'unit')} purchased and total sales of ${pdfPeso(sales)}.`);
-    if (!rows.length) {
-      p.push('No brands with purchases were recorded for this period.');
-    } else {
-      if (topSales && topSales.sales > 0) {
-        const share = sales > 0 ? (topSales.sales / sales * 100).toFixed(1) : '0.0';
-        p.push(`${topSales.brand} led all brands with ${pdfPeso(topSales.sales)} in sales, accounting for ${share}% of the total` +
-          (topSales.mostSold && topSales.mostSold !== '—' ? `; its most sold product was ${topSales.mostSold}.` : '.'));
-      } else {
-        p.push('No completed sales were recorded for any brand in this period.');
-      }
-      if (topBuy && topBuy.totalPurchases > 0 && (!topSales || topBuy.brand !== topSales.brand)) {
-        p.push(`${topBuy.brand} had the most purchases with ${count(topBuy.totalPurchases, 'unit')}.`);
-      }
-      if (idle) p.push(`${count(idle, 'brand')} recorded no sales in this period, which may be worth reviewing for promotion or stocking decisions.`);
-    }
-    return {
-      title: 'Brand Performance Report',
-      paragraphs: p,
-      kpis: [['Brands', int(rows.length)], ['Products', int(prods)], ['Total Purchases', int(ordered)], ['Total Sales', pdfPeso(sales)]],
-      head: ['Brand', 'Products', 'Total Purchases', 'Most Sold Product', 'Total Sales (PHP)'],
-      body: rows.map(r => [r.brand, int(r.totalProducts), int(r.totalPurchases), r.mostSold, pdfMoney(r.sales)]),
-      foot: ['Total', int(prods), int(ordered), '', pdfMoney(sales)],
-      numCols: [1, 2, 4],
-      widths: {}
-    };
-  },
-
-  categories() {
-    const rows = exportableCategories();
-    const sales = sumBy(rows, 'sales'), ordered = sumBy(rows, 'totalPurchases'), prods = sumBy(rows, 'totalProducts');
-    const topSales = maxBy(rows, 'sales'), topBuy = maxBy(rows, 'totalPurchases');
-    const idle = rows.filter(r => Number(r.sales) === 0).length;
-
-    const p = [];
-    p.push(`This Category Performance Report reviews ${count(rows.length, 'category', 'categories')} with purchases in the ${SITE_NAME} inventory for the period: ${periodLabel}. Together they contain ${count(prods, 'product')}, with ${count(ordered, 'unit')} purchased and total sales of ${pdfPeso(sales)}.`);
-    if (!rows.length) {
-      p.push('No categories with purchases were recorded for this period.');
-    } else {
-      if (topSales && topSales.sales > 0) {
-        const share = sales > 0 ? (topSales.sales / sales * 100).toFixed(1) : '0.0';
-        p.push(`${topSales.category} was the strongest category with ${pdfPeso(topSales.sales)} in sales (${share}% of the total) across ${count(topSales.totalProducts, 'product')} and ${count(topSales.totalBrands, 'brand')}` +
-          (topSales.mostSold && topSales.mostSold !== '—' ? `; its most sold product was ${topSales.mostSold}.` : '.'));
-      } else {
-        p.push('No completed sales were recorded for any category in this period.');
-      }
-      if (topBuy && topBuy.totalPurchases > 0 && (!topSales || topBuy.category !== topSales.category)) {
-        p.push(`${topBuy.category} had the most purchases with ${count(topBuy.totalPurchases, 'unit')}.`);
-      }
-      if (idle) p.push(`${count(idle, 'category', 'categories')} recorded no sales in this period.`);
-    }
-    return {
-      title: 'Category Performance Report',
-      paragraphs: p,
-      kpis: [['Categories', int(rows.length)], ['Products', int(prods)], ['Total Purchases', int(ordered)], ['Total Sales', pdfPeso(sales)]],
-      head: ['Category', 'Products', 'Brands', 'Total Purchases', 'Total Sales (PHP)', 'Most Sold Product'],
-      body: rows.map(r => [r.category, int(r.totalProducts), int(r.totalBrands), int(r.totalPurchases), pdfMoney(r.sales), r.mostSold]),
-      foot: ['Total', int(prods), '', int(ordered), pdfMoney(sales), ''],
-      numCols: [1, 2, 3, 4],
-      widths: {}
+      head: ['Product', 'Category', 'Brand', 'Orders', 'Total Purchases', 'Units Sold', 'Stock Unit Cost (PHP)', 'Total Sales (PHP)', 'Gross Profit (PHP)'],
+      body: rows.map(r => [r.name, r.category, r.brand, int(r.unitsSold), int(r.totalPurchases), int(r.unitsPickedUp), pdfMoney(r.stockCost), pdfMoney(r.sales), pdfMoney(r.profit)]),
+      foot: ['Total', '', '', int(ordersN), int(purchased), int(pickedUp), pdfMoney(cost), pdfMoney(sales), pdfMoney(profit)],
+      numCols: [3, 4, 5, 6, 7, 8],
+      widths: { 0: 32 }
     };
   }
 };
@@ -1262,8 +1204,8 @@ async function exportPdf() {
   if (!window.jspdf || !window.jspdf.jsPDF) { showToast('PDF library failed to load. Check your connection.'); return; }
   showToast('Preparing PDF…');
   const logo = await loadLogoDataUrl();
-  const exportedProductCount = exportableProducts().length;
-  const sections = [PDF_REPORTS.products(), PDF_REPORTS.brands(), PDF_REPORTS.categories()];
+  const exportedProductCount = exportableSales().length;
+  const sections = [PDF_REPORTS.inventory(), PDF_REPORTS.sales()];
 
   const { jsPDF } = window.jspdf;
   const doc = new jsPDF({ unit:'mm', format:'a4' });
@@ -1315,10 +1257,10 @@ async function exportPdf() {
   y += 6;
   doc.setTextColor(...PDF_INK); doc.setFont('helvetica', 'normal'); doc.setFontSize(10);
   const overview = [
-    `This report consolidates the product, brand and category performance of ${SITE_NAME} for the period: ${periodLabel}. ` +
+    `This report consolidates the product performance of ${SITE_NAME} for the period: ${periodLabel}. ` +
     `Across the inventory, ${count(exportedProductCount, 'product')} with purchases were tracked, ${count(totals.purchases, 'stock record')} were purchased, ` +
     `customers placed ${count(totals.unitsSold, 'product order')} for ${count(totals.totalPurchases, 'unit')} purchased in total, and completed (picked up) orders generated total sales of ${pdfPeso(totals.sales)}.`,
-    'The report is organized in three sections: (1) Products, (2) Brands and (3) Categories. Each section opens with a written summary of its key findings, followed by the detailed figures.'
+    'The report opens with a written summary of the key findings, followed by the Inventory and Sales tables.'
   ];
   overview.forEach(par => {
     const lines = doc.splitTextToSize(par, W - 2 * M);
@@ -1343,8 +1285,8 @@ async function exportPdf() {
   y += 17 + 6;
   doc.setFont('helvetica', 'italic'); doc.setFontSize(8); doc.setTextColor(...PDF_GREY);
   const noteLines = doc.splitTextToSize(
-    'Note: Sales are based on completed (picked up) orders. Stocks Purchased is the number of stock records, Total Purchases is the number of units customers ordered, and Total Products Orders is the number of customer orders containing each product (both exclude cancelled orders). ' +
-    'Stock figures reflect current inventory and are independent of the selected period. Amounts are in Philippine Peso (PHP).', W - 2 * M);
+    'Note: Inventory figures cover stock batches received in the selected period; Remaining figures are the units still available for sale today. Sales are based on completed (picked up) orders. Stocks Purchased is the number of stock records, Total Purchases is the number of units customers ordered, and Total Products Orders is the number of customer orders containing each product (both exclude cancelled orders). ' +
+    'Gross Profit is Total Sales minus the unit cost of the units sold. Amounts are in Philippine Peso (PHP).', W - 2 * M);
   doc.text(noteLines, M, y, { lineHeightFactor: 1.4 });
   y += noteLines.length * 3.9 + 8;
 
@@ -1402,7 +1344,7 @@ async function exportPdf() {
   }
 
   doc.save(`pharmacy-report-${period}-${now.toISOString().slice(0, 10)}.pdf`);
-  showToast('Exported all 3 tables to PDF.');
+  showToast('Exported the Inventory and Sales tables to PDF.');
 }
 /* PDF-END */
 

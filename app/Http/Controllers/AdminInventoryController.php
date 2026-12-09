@@ -218,6 +218,15 @@ class AdminInventoryController extends Controller
             }
         }
 
+        // old_price is managed by the server only (never taken from the form):
+        // when the selling price actually changes, the previous selling price
+        // is stored in old_price. Saving the same price again leaves it alone.
+        unset($data['old_price']);
+
+        if (round((float) $data['price'], 2) !== round((float) $product->price, 2)) {
+            $data['old_price'] = $product->price;
+        }
+
         $product->update($data);
         $product->load(['category', 'brand']);
 
@@ -234,6 +243,21 @@ class AdminInventoryController extends Controller
         }
 
         return redirect()->route('admin.inventory')->with('status', $message);
+    }
+
+    /**
+     * Clear the stored old price (set old_price to NULL). Backs the small
+     * "reset" link beside the Selling Price label in the Edit modal.
+     */
+    public function resetOldPrice(Request $request, Product $product): JsonResponse
+    {
+        $product->update(['old_price' => null]);
+        $product->load(['category', 'brand']);
+
+        return response()->json([
+            'message' => "Old price removed for \"{$product->name}\".",
+            'product' => $this->formatProduct($product),
+        ]);
     }
 
     /**

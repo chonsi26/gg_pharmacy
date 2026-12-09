@@ -153,6 +153,83 @@ class HomeController extends Controller
         ));
     }
 
+    /**
+     * Live search suggestions for the header search bar (JSON).
+     *
+     * Matches the same fields as the text search in index() — name, description,
+     * ingredients and code name — plus generic name, and tells the dropdown which
+     * field matched so it can show a hint. Best matches (name) come first.
+     */
+    public function suggest(Request $request)
+    {
+        $term = trim((string) $request->input('query', ''));
+
+        if (mb_strlen($term) < 2) {
+            return response()->json([]);
+        }
+
+        // Escape LIKE wildcards typed by the visitor.
+        $escaped = addcslashes($term, '%_\\');
+        $like    = "%{$escaped}%";
+        $prefix  = "{$escaped}%";
+
+        $products = Product::active()
+            ->where(function ($q) use ($like) {
+                $q->where('name', 'LIKE', $like)
+                  ->orWhere('generic_name', 'LIKE', $like)
+                  ->orWhere('code_name', 'LIKE', $like)
+                  ->orWhere('description', 'LIKE', $like)
+                  ->orWhere('ingredients', 'LIKE', $like);
+            })
+            ->orderByRaw(
+                'CASE WHEN name LIKE ? THEN 0 WHEN name LIKE ? THEN 1
+                      WHEN generic_name LIKE ? THEN 2 WHEN code_name LIKE ? THEN 3
+                      WHEN ingredients LIKE ? THEN 4 ELSE 5 END',
+                [$prefix, $like, $like, $like, $like]
+            )
+            ->orderBy('name')
+            ->limit(8)
+            ->get(['id', 'name', 'generic_name', 'code_name', 'description', 'ingredients', 'price', 'image']);
+
+        $needle = mb_strtolower($term);
+        $has    = fn (?string $v) => $v !== null && str_contains(mb_strtolower($v), $needle);
+
+        return response()->json($products->map(function (Product $p) use ($has) {
+            $matched = match (true) {
+                $has($p->name)         => null, // obvious from the title
+                $has($p->generic_name) => 'Generic: ' . $p->generic_name,
+                $has($p->code_name)    => 'Code: ' . $p->code_name,
+                $has($p->ingredients)  => 'Ingredient match',
+                default                => 'Description match',
+            };
+
+            // The card partial isn't known here, so offer the common URL shapes;
+            // the dropdown tries them in order until one loads.
+            $images = [];
+            if ($p->image) {
+                if (\Illuminate\Support\Str::startsWith($p->image, ['http://', 'https://'])) {
+                    $images = [$p->image];
+                } else {
+                    $path   = ltrim($p->image, '/');
+                    $images = array_values(array_unique([
+                        asset($path),
+                        asset('storage/' . preg_replace('#^storage/#', '', $path)),
+                    ]));
+                }
+            }
+
+            return [
+                'id'      => $p->id,
+                'name'    => $p->name,
+                'generic' => $p->generic_name,
+                'hint'    => $matched,
+                'price'   => $p->formattedPrice(),
+                'images'  => $images,
+                'url'     => route('product.show', $p->id),
+            ];
+        })->values());
+    }
+
     // ════════════════════════════════════════════════════════════════════════
     //  Section helpers
     // ════════════════════════════════════════════════════════════════════════

@@ -1128,7 +1128,7 @@ tbody tr:last-child td { border-bottom: none; }
   </div>
 
   <div class="card">
-    <div class="card-head"><h3>Recent Transactions</h3><a href="{{ route('admin.stocks') }}" class="btn-sm">See All</a></div>
+    <div class="card-head"><h3>Recent Transactions</h3><a href="{{ route('admin.orders') }}" class="btn-sm">See All</a></div>
     <div class="tx-list" id="txList"><div class="tx-item"><div class="tx-info"><div class="tx-time">Loading…</div></div></div></div>
   </div>
   </div>

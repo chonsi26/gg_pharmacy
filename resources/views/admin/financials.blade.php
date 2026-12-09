@@ -1313,8 +1313,18 @@ function peso(n) {
   return '₱' + Number(n).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
+// Normalize any date value (YYYY-MM-DD or full ISO timestamp) to YYYY-MM-DD
+function toYMD(v) {
+  if (!v) return '';
+  const m = String(v).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? `${m[1]}-${m[2]}-${m[3]}` : '';
+}
+
 function formatDate(iso) {
-  const d = new Date(iso + 'T00:00:00');
+  const ymd = toYMD(iso);
+  if (!ymd) return '—';
+  const [y, mo, da] = ymd.split('-').map(Number);
+  const d = new Date(y, mo - 1, da);
   return d.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
 }
 
@@ -1424,7 +1434,7 @@ function closeModal() { modal.classList.remove('show'); }
 function openAdd() {
   modalTitle.textContent = 'Add Financial Record';
   editRecordId.value = '';
-  fDate.value = new Date().toISOString().slice(0, 10);
+  { const t = new Date(); fDate.value = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`; }
   fType.value = 'Income';
   fCategory.value = '';
   fDescription.value = '';
@@ -1437,7 +1447,7 @@ function openEdit(id) {
   if (!r) return;
   modalTitle.textContent = 'Edit Financial Record';
   editRecordId.value = r.id;
-  fDate.value = r.date;
+  fDate.value = toYMD(r.date);
   fType.value = r.type;
   fCategory.value = r.category;
   fDescription.value = r.description;
@@ -1533,7 +1543,7 @@ function showToast(msg) {
 // ── Export CSV ───────────────────────────────────────────────────────
 document.getElementById('exportBtn').addEventListener('click', () => {
   const rows = [['RecordID', 'Date', 'Type', 'Category', 'Description', 'Amount']];
-  records.forEach(r => rows.push([r.id, r.date, r.type, r.category, r.description, r.amount.toFixed(2)]));
+  records.forEach(r => rows.push([r.id, toYMD(r.date), r.type, r.category, r.description, r.amount.toFixed(2)]));
   const csv = rows.map(row => row.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
   const blob = new Blob([csv], { type: 'text/csv' });
   const url = URL.createObjectURL(blob);

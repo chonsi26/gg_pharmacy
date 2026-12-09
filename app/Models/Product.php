@@ -192,9 +192,10 @@ class Product extends Model
     }
 
     /**
-     * Total sellable quantity across this product's active, unexpired stock
-     * batches. This is what's actually available to order — not just the
-     * raw sum of every stock row regardless of status.
+     * Total sellable quantity across ALL of this product's unexpired batches
+     * that still have stock (the active batch plus every queued one). This is
+     * the maximum a customer can order: when the active batch runs out
+     * mid-order, the next batch takes over (see Stock::deduct()).
      */
     public function availableStock(): int
     {
@@ -204,6 +205,12 @@ class Product extends Model
         }
 
         return (int) $this->stocks()->sellable()->sum('quantity');
+    }
+
+    /** The batch currently being drawn down (null if nothing is available). */
+    public function activeStock(): ?Stock
+    {
+        return $this->stocks()->ongoingActive()->first();
     }
 
     public function isInStock(): bool

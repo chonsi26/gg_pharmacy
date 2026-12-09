@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="csrf-token" content="{{ csrf_token() }}">
 <title>{{ $siteName }} — Inventory</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -1522,6 +1523,8 @@ tbody tr:last-child td { border-bottom: none; }
   }
   .cat-icon-preview.large { width: 52px; height: 52px; border-radius: 12px; margin: 4px auto 0; }
   .cat-icon-preview.large svg { width: 24px; height: 24px; }
+  .cat-icon-preview i { font-size: 15px; }
+  .cat-icon-preview.large i { font-size: 22px; }
   .brand-thumb {
     width: 34px; height: 34px; border-radius: 9px; flex-shrink: 0;
     display: flex; align-items: center; justify-content: center; overflow: hidden;
@@ -1548,6 +1551,8 @@ tbody tr:last-child td { border-bottom: none; }
     margin-bottom: 14px; cursor: pointer;
   }
   .field-check input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--primary, #5cc06d); cursor: pointer; }
+  .field-check.is-disabled { opacity: .5; cursor: not-allowed; }
+  .field-check.is-disabled input[type="checkbox"] { cursor: not-allowed; }
 
   /* Enable / Disable switch (add + edit product modals) - plain, neutral styling */
   .field-switch {
@@ -2191,7 +2196,10 @@ tbody tr:last-child td { border-bottom: none; }
               <input type="text" placeholder="e.g. Unilab, Philippines" id="eOrigin">
             </div>
             <div class="field">
-              <label>Selling Price (₱)</label>
+              <label>Selling Price (₱)
+                <button type="button" id="eResetOldPrice" onclick="resetOldPrice(event)"
+                        style="display:none;margin-left:6px;padding:0;border:0;background:none;font:inherit;font-size:10px;font-weight:600;text-transform:none;letter-spacing:0;color:var(--red, #dc2626);text-decoration:underline;cursor:pointer;">reset</button>
+              </label>
               <input type="number" placeholder="0.00" step="0.01" min="0" id="ePrice">
             </div>
           </div>
@@ -2425,7 +2433,7 @@ tbody tr:last-child td { border-bottom: none; }
       <div class="field" style="text-align:center;margin-bottom:2px;">
         <label>Preview</label>
         <div class="cat-icon-preview large" id="catPreviewBox">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l3 2"/></svg>
+          <i class="fas fa-pills" id="catPreviewIcon"></i>
         </div>
       </div>
       <div class="field">
@@ -2434,7 +2442,7 @@ tbody tr:last-child td { border-bottom: none; }
       </div>
       <div class="field">
         <label>Icon Class</label>
-        <input type="text" id="catIconClass" placeholder="e.g. icon-pill">
+        <select id="catIconClass"></select>
       </div>
       <div class="row-2">
         <div class="field">
@@ -3113,7 +3121,8 @@ async function saveMedicine() {
    each product type asks for what actually matters to it. The
    input IDs never change, so saving works exactly as before.
    Each profile: [label, placeholder] per field. Missing keys use BASE.
-   (The "Requires Prescription" checkbox is always visible.)     */
+   (The "Requires Prescription" checkbox is only enabled for       
+    Medicine Dosage Forms; see applyFormProfile.)                 */
 const FORM_BASE = {
   name:    ['Product Name',          'e.g. Product name and size'],
   generic: ['Generic Name',          'e.g. Generic / variant name'],
@@ -3291,9 +3300,21 @@ function applyFormProfile(p) {
     input.placeholder = placeholder;
   });
 
-  // "Requires Prescription" is always visible, regardless of the selected Form.
-  const rxWrap = document.getElementById(p + 'RxWrap');
+  // "Requires Prescription" is only checkable for "Medicine Dosage Forms".
+  // Any "Product Types" option (or no selection) locks it unchecked.
+  const rxWrap  = document.getElementById(p + 'RxWrap');
+  const rxInput = document.getElementById(p + 'RequiresPrescription');
+  const group   = sel && sel.selectedOptions[0] ? sel.selectedOptions[0].parentElement : null;
+  const isDosageForm = !!group && group.tagName === 'OPTGROUP' && group.label === 'Medicine Dosage Forms';
   if (rxWrap) rxWrap.style.display = '';
+  if (rxInput) {
+    if (!isDosageForm) rxInput.checked = false;
+    rxInput.disabled = !isDosageForm;
+    if (rxWrap) {
+      rxWrap.classList.toggle('is-disabled', !isDosageForm);
+      rxWrap.title = isDosageForm ? '' : 'Only available for Medicine Dosage Forms';
+    }
+  }
 }
 
 /* ── Enable / Disable switch ──────────────────────────── */
@@ -3455,6 +3476,7 @@ function openEditModal(btn) {
   setCombo('e', 'brand', brandId);
   document.getElementById('eOrigin').value = origin;
   document.getElementById('ePrice').value  = price;
+  syncResetOldPrice(card.dataset.oldPrice);
   document.getElementById('eDesc').value   = desc;
   document.getElementById('eIngredients').value = ingredients;
   document.getElementById('eWarnings').value     = warnings;
@@ -3487,6 +3509,37 @@ function openEditModal(btn) {
   document.getElementById('eImage').value = '';
 
   document.getElementById('editModalBg').classList.add('on');
+}
+
+/** Show the "reset" link beside Selling Price only when the product has a stored old_price. */
+function syncResetOldPrice(oldPrice) {
+  const btn = document.getElementById('eResetOldPrice');
+  if (!btn) return;
+  const hasOld = oldPrice !== undefined && oldPrice !== null && String(oldPrice) !== '';
+  btn.style.display = hasOld ? 'inline' : 'none';
+  btn.title = hasOld ? 'Remove old price (\u20B1' + Number(oldPrice).toFixed(2) + ')' : '';
+}
+
+/** Click handler for "reset": sets products.old_price to NULL in the database. */
+async function resetOldPrice(e) {
+  e.preventDefault();
+  e.stopPropagation();
+  if (!_editTarget) return;
+
+  const card = _editTarget;
+  const btn  = document.getElementById('eResetOldPrice');
+  btn.disabled = true;
+
+  try {
+    const result = await sendForm(`${INVENTORY_URL}/${card.dataset.id}/old-price`, new FormData(), 'DELETE');
+    applyProductToCard(card, result.product);   // updates the card (strikethrough price disappears)
+    syncResetOldPrice(null);                    // hides the link again
+    showToast(result.message);
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    btn.disabled = false;
+  }
 }
 
 function closeEditModal() {
@@ -3968,6 +4021,92 @@ function clearManageSearch(kind) {
   if (kind === 'category') renderCategories(); else renderBrands();
 }
 
+const CATEGORY_ICON_OPTIONS = [
+  ['Medicines', [
+    ['fas fa-pills', 'Pills'],
+    ['fas fa-capsules', 'Capsules'],
+    ['fas fa-tablets', 'Tablets'],
+    ['fas fa-prescription-bottle', 'Prescription bottle'],
+    ['fas fa-prescription-bottle-medical', 'Prescription bottle (medical)'],
+    ['fas fa-syringe', 'Syringe'],
+    ['fas fa-vial', 'Vial'],
+    ['fas fa-vials', 'Vials'],
+    ['fas fa-bottle-droplet', 'Bottle with droplet'],
+    ['fas fa-mortar-pestle', 'Mortar & pestle'],
+  ]],
+  ['Healthcare & First Aid', [
+    ['fas fa-heart-pulse', 'Heart pulse'],
+    ['fas fa-stethoscope', 'Stethoscope'],
+    ['fas fa-user-doctor', 'Doctor'],
+    ['fas fa-kit-medical', 'First aid kit'],
+    ['fas fa-bandage', 'Bandage'],
+    ['fas fa-hand-holding-medical', 'Hand holding medical'],
+    ['fas fa-notes-medical', 'Medical notes'],
+    ['fas fa-house-medical', 'House medical'],
+    ['fas fa-truck-medical', 'Ambulance'],
+    ['fas fa-temperature-half', 'Thermometer'],
+    ['fas fa-weight-scale', 'Weight scale'],
+    ['fas fa-wheelchair', 'Wheelchair'],
+  ]],
+  ['Body & Organs', [
+    ['fas fa-heart', 'Heart'],
+    ['fas fa-lungs', 'Lungs'],
+    ['fas fa-brain', 'Brain'],
+    ['fas fa-bone', 'Bone'],
+    ['fas fa-tooth', 'Tooth'],
+    ['fas fa-eye', 'Eye'],
+    ['fas fa-glasses', 'Glasses'],
+    ['fas fa-ear-listen', 'Ear'],
+    ['fas fa-droplet', 'Blood / Droplet'],
+    ['fas fa-dna', 'DNA'],
+  ]],
+  ['Wellness & Personal Care', [
+    ['fas fa-leaf', 'Herbal / Natural'],
+    ['fas fa-apple-whole', 'Nutrition'],
+    ['fas fa-dumbbell', 'Fitness'],
+    ['fas fa-spa', 'Spa / Skincare'],
+    ['fas fa-soap', 'Soap'],
+    ['fas fa-pump-soap', 'Pump soap'],
+    ['fas fa-spray-can-sparkles', 'Spray'],
+    ['fas fa-baby', 'Baby'],
+    ['fas fa-child', 'Child'],
+    ['fas fa-person-pregnant', 'Maternity'],
+    ['fas fa-venus-mars', 'Sexual health'],
+    ['fas fa-paw', 'Pet care'],
+  ]],
+  ['Protection & Lab', [
+    ['fas fa-mask-face', 'Face mask'],
+    ['fas fa-virus', 'Virus'],
+    ['fas fa-shield-virus', 'Shield virus'],
+    ['fas fa-hands-bubbles', 'Hand hygiene'],
+    ['fas fa-microscope', 'Microscope'],
+    ['fas fa-flask', 'Flask'],
+    ['fas fa-ribbon', 'Awareness ribbon'],
+  ]],
+];
+
+const DEFAULT_CAT_ICON = 'fas fa-pills';
+function catEsc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function populateCatIconSelect(currentVal) {
+  const sel = document.getElementById('catIconClass');
+  const known = new Set();
+  const groups = CATEGORY_ICON_OPTIONS.map(([group, items]) => {
+    const o = items.map(([val, label]) => {
+      known.add(val);
+      return `<option value="${catEsc(val)}">${catEsc(label)}</option>`;
+    }).join('');
+    return `<optgroup label="${catEsc(group)}">${o}</optgroup>`;
+  }).join('');
+  // Keep an existing/custom icon selectable when editing
+  const custom = (currentVal && !known.has(currentVal))
+    ? `<optgroup label="Current"><option value="${catEsc(currentVal)}">${catEsc(currentVal)}</option></optgroup>`
+    : '';
+  sel.innerHTML = custom + groups;
+  sel.value = currentVal || DEFAULT_CAT_ICON;
+}
+
 function renderCategories() {
   refreshComboOptions();
   const list = document.getElementById('categoriesList');
@@ -3980,7 +4119,7 @@ function renderCategories() {
   list.innerHTML = shown.map(c => `
     <div class="manage-list-item">
       <span class="cat-icon-preview" style="background:${c.bg_color};color:${c.icon_color};">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="16" height="16"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l3 2"/></svg>
+        <i class="${catEsc(c.icon_class || 'fas fa-tag')}"></i>
       </span>
       <div class="manage-list-info">
         <div class="manage-list-name">${c.name}</div>
@@ -4015,14 +4154,14 @@ function openCategoryForm(id, opts) {
     const c = categories.find(x => x.id === id);
     titleEl.textContent = 'Edit Category';
     document.getElementById('catName').value = c.name;
-    document.getElementById('catIconClass').value = c.icon_class;
+    populateCatIconSelect(c.icon_class);
     document.getElementById('catIconColor').value = c.icon_color;
     document.getElementById('catBgColor').value = c.bg_color;
     document.getElementById('catStatus').value = c.status;
   } else {
     titleEl.textContent = 'Add Category';
     document.getElementById('catName').value = '';
-    document.getElementById('catIconClass').value = '';
+    populateCatIconSelect(DEFAULT_CAT_ICON);
     document.getElementById('catIconColor').value = '#3b82f6';
     document.getElementById('catBgColor').value = '#eff6ff';
     document.getElementById('catStatus').value = 'Active';
@@ -4049,8 +4188,11 @@ function updateCatPreview() {
   const box = document.getElementById('catPreviewBox');
   box.style.background = document.getElementById('catBgColor').value;
   box.style.color = document.getElementById('catIconColor').value;
+  const ic = document.getElementById('catPreviewIcon');
+  if (ic) ic.className = document.getElementById('catIconClass').value || DEFAULT_CAT_ICON;
 }
 document.getElementById('catIconColor').addEventListener('input', updateCatPreview);
+document.getElementById('catIconClass').addEventListener('change', updateCatPreview);
 document.getElementById('catBgColor').addEventListener('input', updateCatPreview);
 
 async function saveCategory() {
@@ -4061,7 +4203,7 @@ async function saveCategory() {
 
   const fd = new FormData();
   fd.append('name', name);
-  fd.append('icon_class', document.getElementById('catIconClass').value.trim());
+  fd.append('icon_class', document.getElementById('catIconClass').value);
   fd.append('icon_color', document.getElementById('catIconColor').value);
   fd.append('bg_color', document.getElementById('catBgColor').value);
   fd.append('is_active', document.getElementById('catStatus').value === 'Active' ? 1 : 0);

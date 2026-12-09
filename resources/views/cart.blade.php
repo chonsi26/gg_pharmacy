@@ -38,6 +38,22 @@
   .search-bar { flex: 1; display: flex; border: 2px solid var(--border); border-radius: 4px; overflow: hidden; max-width: 600px; margin: 0 20px; }
   .search-bar input { flex: 1; padding: 10px 16px; border: none; outline: none; font-size: 13px; color: #999; }
   .search-bar button { background: var(--red); border: none; padding: 0 20px; cursor: pointer; color: #fff; font-size: 16px; }
+  .search-wrap { flex: 1; position: relative; max-width: 600px; margin: 0 20px; display: flex; }
+  .search-wrap .search-bar { flex: 1; max-width: none; margin: 0; }
+  .search-suggest { display: none; position: absolute; top: calc(100% + 4px); left: 0; right: 0; background: #fff; border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 8px 24px rgba(0,0,0,.12); z-index: 1200; max-height: 420px; overflow-y: auto; }
+  .search-suggest.open { display: block; }
+  .search-suggest a { display: flex; align-items: center; gap: 12px; padding: 9px 14px; text-decoration: none; color: #333; border-bottom: 1px solid #f1f1f1; }
+  .search-suggest a:last-child { border-bottom: none; }
+  .search-suggest a:hover, .search-suggest a.active { background: #fff5f5; }
+  .search-suggest .ss-img { width: 38px; height: 38px; flex: none; border-radius: 4px; background: #fafafa; display: flex; align-items: center; justify-content: center; overflow: hidden; color: #ccc; }
+  .search-suggest .ss-img img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  .search-suggest .ss-main { flex: 1; min-width: 0; }
+  .search-suggest .ss-name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .search-suggest .ss-name mark { background: none; color: var(--red); padding: 0; }
+  .search-suggest .ss-sub { font-size: 11px; color: #888; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .search-suggest .ss-price { font-size: 12px; font-weight: 700; color: var(--red); flex: none; }
+  .search-suggest .ss-all { justify-content: center; font-size: 12px; font-weight: 700; color: var(--red); }
+  .search-suggest .ss-empty { padding: 12px 14px; font-size: 12px; color: #888; }
   .header-right { display: flex; align-items: center; gap: 18px; margin-left: auto; }
   .phone-box { display: flex; align-items: center; gap: 10px; }
   .phone-box .ph-icon { color: var(--red); font-size: 22px; }
@@ -440,6 +456,7 @@
     .header { padding: 10px 16px; flex-wrap: wrap; gap: 10px; }
     .logo img { height: 44px; }
     .search-bar { order: 3; width: 100%; max-width: 100%; margin: 0; flex: none; }
+    .search-wrap { order: 3; width: 100%; max-width: 100%; margin: 0; flex: none; }
     .header-right { margin-left: auto; gap: 12px; }
     .phone-box { display: none; }
     nav { position: relative; }
@@ -566,6 +583,7 @@
   .cart-checkout-btn { background: var(--green); color: #fff; border: 1px solid var(--dark-green); border-radius: 3px; padding: 0 26px; height: 42px; font-family: 'Montserrat', sans-serif; font-weight: 600; font-size: 13px; letter-spacing: 0.3px; cursor: pointer; white-space: nowrap; transition: background 0.15s; }
   .cart-checkout-btn:hover { background: var(--dark-green); }
   .cart-checkout-btn:disabled { background: #e5e7eb; border-color: #d5d8dc; color: #9ca3af; cursor: not-allowed; }
+  .cart-closed-note { text-align: right; margin: 0; padding: 0 40px 10px; font-size: 12px; font-weight: 600; color: var(--red); }
 
   .cart-empty-state { background: #fff; border: 1px solid #d5d8dc; border-radius: 4px; padding: 64px 24px 56px; text-align: center; }
   .cart-empty-state .empty-icon { width: 56px; height: 56px; margin: 0 auto 20px; border: 1px solid #d5d8dc; border-radius: 50%; background: #f9fafb; display: flex; align-items: center; justify-content: center; color: #9ca3af; font-size: 22px; }
@@ -666,10 +684,13 @@
       <img src="{{ asset($settings['logo'] ?? 'images/logo.png') }}" alt="{{ $settings['site_name'] ?? 'GG Pharmacy' }}">
     </a>
   </div>
-  <form action="{{ route('home') }}" method="GET" class="search-bar">
-    <input type="text" name="query" value="{{ $searchQuery ?? '' }}" placeholder="Search for Generic and Branded Medicine">
-    <button type="submit"><i class="fas fa-search"></i></button>
-  </form>
+  <div class="search-wrap" id="searchWrap">
+    <form action="{{ route('home') }}" method="GET" class="search-bar">
+      <input type="text" name="query" id="searchInput" value="{{ $searchQuery ?? '' }}" placeholder="Search for Generic and Branded Medicine" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="searchSuggest">
+      <button type="submit"><i class="fas fa-search"></i></button>
+    </form>
+    <div class="search-suggest" id="searchSuggest" role="listbox" data-url="{{ route('home.search.suggest') }}" data-home-url="{{ route('home') }}"></div>
+  </div>
   <div class="header-right">
     <div class="phone-box">
       <i class="fas fa-phone-alt ph-icon"></i>
@@ -811,8 +832,13 @@
         </thead>
         <tbody>
           @foreach($cartItems as $item)
-            @php $product = $item->product; @endphp
-            <tr class="cart-item" data-cart-id="{{ $item->id }}" data-price="{{ $product->price }}">
+            @php
+              $product  = $item->product;
+              // Ceiling = total stock across ALL of the product's batches.
+              $maxQty   = $product->availableStock();
+              $shownQty = $maxQty > 0 ? min($item->quantity, $maxQty) : $item->quantity;
+            @endphp
+            <tr class="cart-item" data-cart-id="{{ $item->id }}" data-price="{{ $product->price }}" data-max="{{ $maxQty }}">
 
               <td class="col-check">
                 <input type="checkbox" class="cart-checkbox cart-item-checkbox">
@@ -847,14 +873,19 @@
 
               <td class="col-qty">
                 <div class="qty-stepper">
-                  <button type="button" class="qty-minus" {{ $item->quantity <= 1 ? 'disabled' : '' }}>−</button>
-                  <input type="number" class="qty-input" value="{{ $item->quantity }}" min="1" max="99" inputmode="numeric">
-                  <button type="button" class="qty-plus" {{ $item->quantity >= 99 ? 'disabled' : '' }}>+</button>
+                  <button type="button" class="qty-minus" {{ $shownQty <= 1 ? 'disabled' : '' }}>−</button>
+                  <input type="number" class="qty-input" value="{{ $shownQty }}" min="1" max="{{ max($maxQty, 1) }}" inputmode="numeric" {{ $maxQty < 1 ? 'disabled' : '' }}>
+                  <button type="button" class="qty-plus" {{ $shownQty >= $maxQty ? 'disabled' : '' }}>+</button>
                 </div>
+                @if($maxQty < 1)
+                  <div style="font-size:11px;font-weight:700;color:#c62828;margin-top:6px;">Out of stock</div>
+                @elseif($maxQty <= 10)
+                  <div style="font-size:11px;font-weight:700;color:#e65100;margin-top:6px;">Only {{ $maxQty }} available</div>
+                @endif
               </td>
 
               <td class="col-total">
-                <div class="cart-item-subtotal">₱{{ number_format($item->subtotal(), 2) }}</div>
+                <div class="cart-item-subtotal">₱{{ number_format(round($product->price * $shownQty, 2), 2) }}</div>
               </td>
 
               <td class="col-action">
@@ -880,8 +911,15 @@
           <div class="label"><span id="selectedCount">{{ $cartItems->count() }}</span> item(s) selected</div>
           <div class="amount">₱<span id="cartGrandTotal">{{ number_format($cartTotal, 2) }}</span></div>
         </div>
-        <button type="button" class="cart-checkout-btn" id="checkoutBtn">Checkout</button>
+        @php
+          // Pharmacy is closed on Sundays (Philippine time). Change the timezone if needed.
+          $pharmacyClosed = \Carbon\Carbon::now('Asia/Manila')->isSunday();
+        @endphp
+        <button type="button" class="cart-checkout-btn" id="checkoutBtn" @disabled($pharmacyClosed) @if($pharmacyClosed) title="The pharmacy is closed on Sundays" @endif>Checkout</button>
       </div>
+      @if($pharmacyClosed)
+        <p class="cart-closed-note"><i class="fas fa-info-circle"></i> We're closed on Sundays. Checkout is available again on Monday.</p>
+      @endif
     </div>
 
     {{-- Posts the checked cart-row ids straight to the order-review page
@@ -1102,9 +1140,7 @@
 </div>
 
 <!-- SHIPPING BAR -->
-<div class="shipping-bar">
-  {{ $settings['shipping_message'] ?? '' }} &nbsp;<a href="#">Dismiss</a>
-</div>
+
 
 {{-- Shared add-to-cart logic: POSTs to /cart/add, updates .cart-badge elements,
      and fires cart:guest / cart:added / cart:error events on document. --}}
@@ -1515,6 +1551,7 @@
     const selectAllBottom = document.getElementById('selectAllBottom');
     const deleteSelectedBtn = document.getElementById('deleteSelectedBtn');
     const checkoutBtn = document.getElementById('checkoutBtn');
+    const PHARMACY_CLOSED = {{ ($pharmacyClosed ?? false) ? 'true' : 'false' }};
     const selectedCountEl = document.getElementById('selectedCount');
     const grandTotalEl = document.getElementById('cartGrandTotal');
     const cartPageCount = document.getElementById('cartPageCount');
@@ -1549,7 +1586,7 @@
 
       if (selectedCountEl) selectedCountEl.textContent = selectedCount;
       if (grandTotalEl) grandTotalEl.textContent = formatPeso(total);
-      if (checkoutBtn) checkoutBtn.disabled = selectedCount === 0;
+      if (checkoutBtn) checkoutBtn.disabled = PHARMACY_CLOSED || selectedCount === 0;
 
       const allChecked = rows.length > 0 && rows.every(row => row.querySelector('.cart-item-checkbox').checked);
       [selectAllTop, selectAllBottom].forEach(cb => { if (cb) cb.checked = allChecked; });
@@ -1571,6 +1608,12 @@
       if (subtotalEl) subtotalEl.textContent = '\u20b1' + formatPeso(price * qty);
     }
 
+    // Most a row can go to: the product's total stock across all batches.
+    function maxQtyFor(row) {
+      const m = parseInt(row.dataset.max, 10);
+      return isNaN(m) ? 1 : Math.max(m, 1);
+    }
+
     function sendQuantityUpdate(row, quantity) {
       const cartId = row.dataset.cartId;
       fetch(`/cart/${cartId}`, {
@@ -1585,6 +1628,14 @@
         .then(res => { if (!res.ok) throw new Error('update failed'); return res.json(); })
         .then(data => {
           updateCartBadges(data.cart_count);
+          // If the server trimmed the quantity to the stock it actually has, show that.
+          if (data.quantity !== undefined && data.quantity !== quantity) {
+            const input = row.querySelector('.qty-input');
+            input.value = data.quantity;
+            row.querySelector('.qty-minus').disabled = data.quantity <= 1;
+            row.querySelector('.qty-plus').disabled = data.quantity >= maxQtyFor(row);
+            showCartToast('Only ' + data.quantity + ' available.');
+          }
           updateItemSubtotalDisplay(row);
           recalcSummary();
         })
@@ -1594,10 +1645,12 @@
     function stepQuantity(row, direction) {
       const input = row.querySelector('.qty-input');
       let value = parseInt(input.value, 10) || 1;
-      value = direction === 'minus' ? Math.max(1, value - 1) : Math.min(99, value + 1);
+      const maxQty = maxQtyFor(row);
+      if (direction === 'plus' && value >= maxQty) { showCartToast('Maximum available quantity reached.'); return; }
+      value = direction === 'minus' ? Math.max(1, value - 1) : Math.min(maxQty, value + 1);
       input.value = value;
       row.querySelector('.qty-minus').disabled = value <= 1;
-      row.querySelector('.qty-plus').disabled = value >= 99;
+      row.querySelector('.qty-plus').disabled = value >= maxQty;
       updateItemSubtotalDisplay(row);
       recalcSummary();
       sendQuantityUpdate(row, value);
@@ -1644,10 +1697,11 @@
       const row = e.target.closest('.cart-item');
       let value = parseInt(e.target.value, 10);
       if (isNaN(value) || value < 1) value = 1;
-      if (value > 99) value = 99;
+      const maxQty = maxQtyFor(row);
+      if (value > maxQty) { value = maxQty; showCartToast('Only ' + maxQty + ' available.'); }
       e.target.value = value;
       row.querySelector('.qty-minus').disabled = value <= 1;
-      row.querySelector('.qty-plus').disabled = value >= 99;
+      row.querySelector('.qty-plus').disabled = value >= maxQty;
       updateItemSubtotalDisplay(row);
       recalcSummary();
       sendQuantityUpdate(row, value);
@@ -1688,6 +1742,10 @@
 
     if (checkoutBtn) {
       checkoutBtn.addEventListener('click', () => {
+        if (PHARMACY_CLOSED) {
+          showCartToast('The pharmacy is closed on Sundays.');
+          return;
+        }
         const selectedRows = itemRows().filter(row => row.querySelector('.cart-item-checkbox').checked);
         if (selectedRows.length === 0) {
           showCartToast('Select at least one item to checkout.');
@@ -1710,6 +1768,84 @@
 
     recalcSummary();
   })();
+</script>
+
+<script>
+// ── Search suggestions (header search bar) ───────────────────────────────
+(function () {
+  const input = document.getElementById('searchInput');
+  const box   = document.getElementById('searchSuggest');
+  const wrap  = document.getElementById('searchWrap');
+  if (!input || !box) return;
+
+  const url = box.dataset.url;
+  let timer = null, ctrl = null, items = [], idx = -1;
+
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const mark = (text, term) => {
+    const t = esc(text), q = esc(term).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return q ? t.replace(new RegExp('(' + q + ')', 'ig'), '<mark>$1</mark>') : t;
+  };
+  const close = () => { box.classList.remove('open'); input.setAttribute('aria-expanded', 'false'); idx = -1; };
+
+  function render(list, term) {
+    items = [];
+    if (!list.length) {
+      box.innerHTML = '<div class="ss-empty">No matching products</div>';
+    } else {
+      box.innerHTML = list.map(p => `
+        <a href="${esc(p.url)}" role="option">
+          <span class="ss-img">${(p.images && p.images.length) ? `<img src="${esc(p.images[0])}" data-alts="${esc(JSON.stringify(p.images.slice(1)))}" alt="">` : '<i class="fas fa-box-open"></i>'}</span>
+          <span class="ss-main">
+            <span class="ss-name" style="display:block">${mark(p.name, term)}</span>
+            ${(p.hint || p.generic) ? `<span class="ss-sub" style="display:block">${esc(p.hint || p.generic)}</span>` : ''}
+          </span>
+          <span class="ss-price">${esc(p.price)}</span>
+        </a>`).join('') +
+        `<a href="${esc(box.dataset.homeUrl)}?query=${encodeURIComponent(term)}" class="ss-all">See all results for "${esc(term)}"</a>`;
+      items = [...box.querySelectorAll('a')];
+      // Try the next candidate URL if an image fails; fall back to an icon.
+      box.querySelectorAll('.ss-img img').forEach(img => {
+        img.addEventListener('error', () => {
+          let alts = [];
+          try { alts = JSON.parse(img.dataset.alts || '[]'); } catch (e) {}
+          if (alts.length) { img.dataset.alts = JSON.stringify(alts.slice(1)); img.src = alts[0]; }
+          else { img.replaceWith(Object.assign(document.createElement('i'), { className: 'fas fa-box-open' })); }
+        });
+      });
+    }
+    box.classList.add('open');
+    input.setAttribute('aria-expanded', 'true');
+    idx = -1;
+  }
+
+  function fetchSuggestions() {
+    const term = input.value.trim();
+    if (term.length < 2) { close(); return; }
+    if (ctrl) ctrl.abort();
+    ctrl = new AbortController();
+    fetch(url + '?query=' + encodeURIComponent(term), { signal: ctrl.signal, headers: { 'Accept': 'application/json' } })
+      .then(r => r.ok ? r.json() : [])
+      .then(list => { if (input.value.trim() === term) render(list, term); })
+      .catch(e => { if (e.name !== 'AbortError') close(); });
+  }
+
+  input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(fetchSuggestions, 200); });
+  input.addEventListener('focus', () => { if (input.value.trim().length >= 2 && box.innerHTML) box.classList.add('open'); });
+  input.addEventListener('keydown', e => {
+    if (!box.classList.contains('open') || !items.length) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      idx = (idx + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+      items.forEach((a, i) => a.classList.toggle('active', i === idx));
+      items[idx].scrollIntoView({ block: 'nearest' });
+    } else if (e.key === 'Enter' && idx >= 0) {
+      e.preventDefault();
+      window.location = items[idx].href;
+    } else if (e.key === 'Escape') { close(); }
+  });
+  document.addEventListener('click', e => { if (!wrap.contains(e.target)) close(); });
+})();
 </script>
 
 </body>

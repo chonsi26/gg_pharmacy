@@ -1099,6 +1099,7 @@ tbody tr:last-child td { border-bottom: none; }
   .combo-opt { padding: 9px 12px; font-size: 13px; color: var(--text); cursor: pointer; }
   .combo-opt.active, .combo-opt:hover { background: var(--bg, #f3f4f6); }
   .combo-opt mark { background: transparent; color: inherit; font-weight: 700; text-decoration: underline; }
+  .combo-input.locked { background: var(--bg, #f3f4f6); color: var(--muted, #888); cursor: not-allowed; }
   .combo-empty { padding: 9px 12px; font-size: 13px; color: var(--muted, #888); }
 
   /* ── Wider modal variant (Products modal) ── */
@@ -1319,6 +1320,23 @@ tbody tr:last-child td { border-bottom: none; }
   .pager-btn.active { background: var(--red); border-color: var(--red); color: #fff; cursor: default; }
   .pager-btn:disabled { opacity: .45; cursor: not-allowed; }
   .pager-gap { padding: 0 4px; color: var(--subtle); font-size: 12px; }
+
+  /* ── Products table + "View Stocks" modal ── */
+  .modal.modal-xl { max-width: 1000px; max-height: 90vh; overflow-y: auto; }
+  .prod-cell { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .prod-cell .pick-thumb { flex-shrink: 0; }
+  .prod-name { font-weight: 600; color: var(--text); font-size: 13px; }
+  .prod-code { font-size: 11px; color: var(--muted); margin-top: 1px; }
+  .btn-view-stocks { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; padding: 5px 11px; font-size: 12px; }
+  .btn-view-stocks svg { width: 13px; height: 13px; }
+  .ps-head { display: flex; align-items: center; gap: 12px; padding-right: 36px; margin-bottom: 14px; }
+  .ps-head h3 { margin: 0; font-size: 17px; }
+  .ps-head .modal-sub { margin: 2px 0 0; }
+  .ps-head .ps-title { flex: 1; min-width: 0; }
+  .ps-toolbar { margin-bottom: 12px; }
+  .ps-toolbar input { flex: 1; min-width: 180px; }
+  .ps-table-wrap { border: 1px solid var(--border); border-radius: 8px; }
+  .row-action-btn.activate:hover { border-color: var(--green); color: var(--green); }
 </style>
 </head>
 <body>
@@ -1327,6 +1345,54 @@ tbody tr:last-child td { border-bottom: none; }
   <span id="toastMsg">Done.</span>
 </div>
 <div class="overlay" id="overlay"></div>
+
+<!-- Product Stocks Modal (opened from "View Stocks") -->
+<div class="modal-backdrop" id="productStocksModal">
+  <div class="modal modal-xl">
+    <button class="modal-close" id="closeProductStocks" title="Close">&times;</button>
+    <div class="ps-head">
+      <div id="psThumb"></div>
+      <div class="ps-title">
+        <h3 id="psTitle">Stocks</h3>
+        <div class="modal-sub" id="psSub"></div>
+      </div>
+      <span id="psStatus"></span>
+    </div>
+
+    <div class="filter-row ps-toolbar">
+      <input type="text" id="psSearch" placeholder="Search stock no or supplier…" autocomplete="off">
+      <select id="psFilter">
+        <option value="">All Batches</option>
+        <option value="Active">Active</option>
+        <option value="Inactive">Inactive</option>
+        <option value="Low Stock">Low Stock</option>
+        <option value="Out of Stock">Out of Stock</option>
+        <option value="Expired">Expired</option>
+      </select>
+      <button class="btn-sm primary" id="psAddBtn" type="button">+ Add Stock</button>
+    </div>
+
+    <div class="table-wrap ps-table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Stock No.</th>
+            <th>Supplier</th>
+            <th>Qty (units)</th>
+            <th>Unit Cost</th>
+            <th>Mfg. Date</th>
+            <th>Expiry Date</th>
+            <th>Status</th>
+            <th>Date Added</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody id="psTableBody"></tbody>
+      </table>
+      <div class="pick-empty" id="psEmpty" style="display:none;"></div>
+    </div>
+  </div>
+</div>
 
 <!-- Add / Edit Stock Modal -->
 <div class="modal-backdrop" id="addStockModal">
@@ -1360,13 +1426,13 @@ tbody tr:last-child td { border-bottom: none; }
         <input type="number" id="modalQty" placeholder="e.g. 200" min="0">
       </div>
       <div class="form-group">
-        <label>Unit Cost (₱)</label>
-        <input type="number" id="modalCost" placeholder="e.g. 5.50" min="0" step="0.01">
+        <label>Unit Cost (₱) <span style="font-weight:400;color:var(--muted,#888);">(Optional)</span></label>
+        <input type="number" id="modalCost" placeholder="e.g. 5.50 (Optional)" min="0" step="0.01">
       </div>
     </div>
     <div class="form-row">
       <div class="form-group">
-        <label>Manufacturing Date</label>
+        <label>Manufacturing Date <span style="font-weight:400;color:var(--muted,#888);">(Optional)</span></label>
         <input type="date" id="modalMfgDate">
       </div>
       <div class="form-group">
@@ -1439,43 +1505,6 @@ tbody tr:last-child td { border-bottom: none; }
 <div class="img-viewer" id="imgViewer">
   <button class="img-viewer-close" id="imgViewerClose" title="Close" type="button">&times;</button>
   <img id="imgViewerImg" src="" alt="">
-</div>
-
-<!-- Products Modal (status overview) -->
-<div class="modal-backdrop" id="productsModal">
-  <div class="modal modal-lg">
-    <button class="modal-close" id="closeProductsModal" title="Close">&times;</button>
-    <h3>Products</h3>
-    <div class="modal-sub">Green means a product has an ongoing active batch. Tap an Out of Stock product to activate one of its available batches.</div>
-    <div class="pick-search" id="productsSearchWrap">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-      <input type="text" id="productsSearch" placeholder="Search products…" autocomplete="off">
-      <button type="button" class="pick-search-clear" id="productsSearchClear" title="Clear">&times;</button>
-    </div>
-    <div class="pick-list" id="productsList">
-      <div class="pick-empty">Loading products…</div>
-    </div>
-    <div class="pick-pager" id="productsPager" hidden>
-      <div class="pager-info" id="productsPagerInfo"></div>
-      <div class="pager-controls" id="productsPagerControls"></div>
-    </div>
-  </div>
-</div>
-
-<!-- Available Stocks Modal (per out-of-stock product) -->
-<div class="modal-backdrop" id="availableStocksModal">
-  <div class="modal modal-lg">
-    <button class="modal-close" id="closeAvailableStocksModal" title="Close">&times;</button>
-    <button class="modal-back" id="backToProducts">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
-      Back to products
-    </button>
-    <h3 id="availableStocksTitle">Available Batches</h3>
-    <div class="modal-sub">Sorted by longest time left before expiry. Tap a batch to make it the active stock.</div>
-    <div class="pick-list" id="availableStocksList">
-      <div class="pick-empty">Loading batches…</div>
-    </div>
-  </div>
 </div>
 
 <aside class="sidebar" id="sidebar">
@@ -1602,7 +1631,6 @@ tbody tr:last-child td { border-bottom: none; }
       <div style="font-size:20px;font-weight:800;color:var(--text);">Stock Batches</div>
       <div style="font-size:13px;color:var(--muted);margin-top:3px;">Track medicine stock levels, batch entries, and expiry dates.</div>
     </div>
-    <button class="btn-sm primary" id="openAddStock" style="align-self:center;">+ Add Stock</button>
   </div>
 
   <!-- Summary Cards -->
@@ -1629,25 +1657,19 @@ tbody tr:last-child td { border-bottom: none; }
     </div>
   </div>
 
-  <!-- Batch Table -->
+  <!-- Products Table -->
   <div class="card">
     <div class="card-head">
-      <h3>Batch Inventory</h3>
+      <h3>Products</h3>
       <div class="filter-row">
-        <div class="filter-actions">
-        <button class="btn-sm" id="openProductsModal" type="button">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px;"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>Products
-        </button>
-        </div>
-        <input type="text" id="searchBatch" placeholder="Search medicine or stock no…">
+        <input type="text" id="searchBatch" placeholder="Search product, generic name or code…">
         <select id="filterStatus">
-          <option value="Active" selected>Available</option>
-          <option value="Inactive">Unavailable</option>
-          <option value="Low Stock">Low Stock</option>
+          <option value="" selected>All Products</option>
+          <option value="In Stock">In Stock</option>
           <option value="Out of Stock">Out of Stock</option>
+          <option value="Low Stock">Low Stock</option>
           <option value="Expiring Soon">Expiring Soon</option>
-          <option value="Expired">Expired</option>
-          <option value="">All Stocks</option>
+          <option value="Expired">Has Expired Batch</option>
         </select>
       </div>
     </div>
@@ -1655,15 +1677,11 @@ tbody tr:last-child td { border-bottom: none; }
       <table>
         <thead>
           <tr>
-            <th>Stock No.</th>
-            <th>Medicine</th>
-            <th>Supplier</th>
-            <th>Qty (units)</th>
-            <th>Unit Cost</th>
-            <th>Mfg. Date</th>
-            <th>Expiry Date</th>
+            <th>Product</th>
+            <th>Generic / Form</th>
+            <th>Batches</th>
+            <th>Total Qty</th>
             <th>Status</th>
-            <th>Date Added</th>
             <th>Actions</th>
           </tr>
         </thead>
@@ -1671,8 +1689,8 @@ tbody tr:last-child td { border-bottom: none; }
       </table>
     </div>
     <div class="empty-state" id="emptyState" style="display:none;">
-      <svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>
-      <div>No batches found. Click <strong>+ Add Stock</strong> to get started.</div>
+      <svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
+      <div>No products found.</div>
     </div>
     <div class="pager" id="pager" hidden>
       <div class="pager-info" id="pagerInfo"></div>
@@ -1733,6 +1751,9 @@ const ROUTES = {
 // `status`: Active, Inactive, Out of Stock, or Expired.
 let batches = @json($stocks);
 
+// One row per product in the main table (In Stock / Out of Stock status, active qty, batch count).
+let products = @json(\App\Http\Controllers\AdminStocksController::formattedProducts());
+
 // Batch table shows this many rows per page.
 const PAGE_SIZE = 100;
 let currentPage = 1;
@@ -1790,22 +1811,53 @@ async function apiFetch(url, options = {}) {
   return data;
 }
 
-// ── Render batch table ───────────────────────────────────────────────────
+// ── Render products table ────────────────────────────────────────────────
+// Re-render everything that depends on server data after any add/edit/delete/activate.
+function applyServerData(data) {
+  if (data.stocks)   batches  = data.stocks;
+  if (data.products) products = data.products;
+  renderTable();
+  if (psProductId !== null) renderStocksModal();
+}
+
+function productThumb(p, cls = "pick-thumb") {
+  const initial = p.name ? p.name.charAt(0).toUpperCase() : "?";
+  return p.image
+    ? `<img class="${cls}" src="${escHtml(p.image)}" alt="" onerror="this.outerHTML='<div class=&quot;${cls} placeholder&quot;>${escHtml(initial)}</div>'">`
+    : `<div class="${cls} placeholder">${escHtml(initial)}</div>`;
+}
+
 function renderTable() {
-  const search = document.getElementById("searchBatch").value.toLowerCase();
+  const search = document.getElementById("searchBatch").value.trim().toLowerCase();
   const filter = document.getElementById("filterStatus").value;
 
-  const filtered = batches.filter(b => {
-    const matchS = b.medicine.toLowerCase().includes(search) || b.stock_no.toLowerCase().includes(search);
-    // "Low Stock" is a quantity-based filter (1–10 units left, not expired);
-    // every other option matches on the computed `status`.
-    const matchF = !filter
-      || (filter === "Low Stock"
-            ? b.quantity > 0 && b.quantity <= LOW_STOCK_THRESHOLD && b.status !== "Expired"
-            : filter === "Expiring Soon"
-              ? isExpiringSoon(b)
-              : b.status === filter);
-    return matchS && matchF;
+  // Group batches by product once, for the batch-based filters.
+  const byProduct = new Map();
+  batches.forEach(b => {
+    if (!byProduct.has(b.product_id)) byProduct.set(b.product_id, []);
+    byProduct.get(b.product_id).push(b);
+  });
+
+  // Total quantity = sum of ALL the product's batches (any status).
+  const totalQty = id => (byProduct.get(id) || []).reduce((s, b) => s + b.quantity, 0);
+
+  const filtered = products.filter(p => {
+    const matchS = !search
+      || (p.name || "").toLowerCase().includes(search)
+      || (p.generic_name || "").toLowerCase().includes(search)
+      || (p.code_name || "").toLowerCase().includes(search);
+    if (!matchS) return false;
+    if (!filter) return true;
+
+    const own = byProduct.get(p.id) || [];
+    switch (filter) {
+      case "In Stock":      return p.status === "In Stock";
+      case "Out of Stock":  return p.status === "Out of Stock";
+      case "Low Stock":     return totalQty(p.id) > 0 && totalQty(p.id) <= LOW_STOCK_THRESHOLD;
+      case "Expiring Soon": return own.some(isExpiringSoon);
+      case "Expired":       return own.some(b => b.status === "Expired");
+      default:              return true;
+    }
   });
 
   // Paging: keep the current page in range, then take this page's slice.
@@ -1823,27 +1875,30 @@ function renderTable() {
     empty.style.display = "block";
   } else {
     empty.style.display = "none";
-    tbody.innerHTML = rows.map(b => {
-      const qc = b.quantity <= 50 ? "qty-badge qty-low" : "qty-badge qty-ok";
-      return `<tr class="stock-table-row" onclick="openStockDetails(${b.id})" title="View stock details">
-        <td><span class="stock-num">${b.stock_no}</span></td>
-        <td style="font-weight:600;">${b.medicine}</td>
-        <td style="font-size:12px;color:var(--muted);">${b.supplier || "—"}</td>
-        <td><span class="${qc}">${b.quantity.toLocaleString()}</span></td>
-        <td style="font-size:12px;color:var(--muted);">${fmtMoney(b.unit_cost)}</td>
-        <td style="font-size:12px;color:var(--muted);">${fmtDate(b.manufacturing_date)}</td>
-        <td style="font-size:12px;color:var(--muted);">${fmtDate(b.expiry_date)}</td>
-        <td>${statusPill(b.status)}</td>
-        <td style="font-size:12px;color:var(--muted);">${fmtDate(b.added)}</td>
+    tbody.innerHTML = rows.map(p => {
+      const inStock = p.status === "In Stock";
+      const total = totalQty(p.id);
+      const qc = total <= LOW_STOCK_THRESHOLD ? "qty-badge qty-low" : "qty-badge qty-ok";
+      const count = (byProduct.get(p.id) || []).length;
+      return `<tr>
         <td>
-          <div class="row-actions">
-            <button class="row-action-btn edit" title="Edit" onclick="event.stopPropagation(); openEditStock(${b.id})">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-            </button>
-            <button class="row-action-btn" title="Delete" onclick="event.stopPropagation(); deleteStock(${b.id}, '${b.stock_no}')">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
-            </button>
+          <div class="prod-cell">
+            ${productThumb(p)}
+            <div>
+              <div class="prod-name">${escHtml(p.name)}</div>
+              ${p.code_name ? `<div class="prod-code">${escHtml(p.code_name)}</div>` : ""}
+            </div>
           </div>
+        </td>
+        <td style="font-size:12px;color:var(--muted);">${escHtml([p.generic_name, p.form].filter(Boolean).join(" · ")) || "—"}</td>
+        <td style="font-size:12px;color:var(--muted);">${count}</td>
+        <td><span class="${qc}">${total.toLocaleString()}</span></td>
+        <td><span class="pill ${inStock ? "ok" : "warning"}">${p.status}</span></td>
+        <td>
+          <button class="btn-sm btn-view-stocks" type="button" onclick="openProductStocks(${p.id})">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+            View Stocks
+          </button>
         </td>
       </tr>`;
     }).join("");
@@ -1851,13 +1906,12 @@ function renderTable() {
 
   renderPager(filtered.length, totalPages, startIdx, rows.length);
 
-  // Summary
+  // Summary (still batch-based, across every product)
   const totalUnits = batches.reduce((s, b) => s + b.quantity, 0);
-  const uniqueMeds = new Set(batches.map(b => b.medicine)).size;
   const expiring = batches.filter(isExpiringSoon).length;
   document.getElementById("sumBatches").textContent = batches.length;
   document.getElementById("sumUnits").textContent = totalUnits.toLocaleString();
-  document.getElementById("sumMeds").textContent = uniqueMeds;
+  document.getElementById("sumMeds").textContent = products.length;
   document.getElementById("sumExpiring").textContent = expiring;
 }
 
@@ -1868,7 +1922,7 @@ function renderPager(total, totalPages, startIdx, shown) {
   pager.hidden = false;
 
   document.getElementById("pagerInfo").innerHTML =
-    `Showing <strong>${(startIdx + 1).toLocaleString()}–${(startIdx + shown).toLocaleString()}</strong> of <strong>${total.toLocaleString()}</strong> batches`;
+    `Showing <strong>${(startIdx + 1).toLocaleString()}–${(startIdx + shown).toLocaleString()}</strong> of <strong>${total.toLocaleString()}</strong> products`;
 
   const controls = document.getElementById("pagerControls");
   if (totalPages <= 1) { controls.innerHTML = ""; return; }
@@ -1943,9 +1997,17 @@ const medCombo = (() => {
   }
   // Re-sync text box from the hidden id input (call after setting its value in code)
   function sync() { input.value = selectedLabel(); }
+  // Lock / unlock the field (used when a product is preselected from the Products modal)
+  function setLocked(locked) {
+    input.readOnly = locked;
+    input.classList.toggle("locked", locked);
+    input.title = locked ? "Medicine is locked to the selected product" : "";
+    if (locked) wrap.classList.remove("open");
+  }
 
-  input.addEventListener("focus", () => { input.select(); open(); });
+  input.addEventListener("focus", () => { if (input.readOnly) return; input.select(); open(); });
   input.addEventListener("input", () => {
+    if (input.readOnly) return;
     select.value = "";            // typing clears previous choice until one is picked
     render(input.value);
     wrap.classList.add("open");
@@ -1962,7 +2024,7 @@ const medCombo = (() => {
   });
   input.addEventListener("blur", close);
 
-  return { sync };
+  return { sync, setLocked };
 })();
 
 // ── Add / Edit Stock Modal ─────────────────────────────────────────────────
@@ -1979,19 +2041,15 @@ function openStockAddModal(productId = null) {
     .forEach(id => document.getElementById(id).value = "");
   document.getElementById("modalStatus").value = "1";
   document.getElementById("modalStatusHint").style.display = "none";
+  let lockMedicine = false;
   // Preselect a product when opened from the Products modal (ignore click events)
   if (typeof productId === "number" || (typeof productId === "string" && productId !== "")) {
     document.getElementById("modalMedicine").value = productId;
+    lockMedicine = true;
   }
   medCombo.sync();
+  medCombo.setLocked(lockMedicine);
   document.getElementById("addStockModal").classList.add("open");
-}
-
-// Open the Add Stock modal with a product already selected (from the Products modal)
-function openStockAddForProduct(productId) {
-  hideProductsModal();
-  hideAvailableStocksModal();
-  openStockAddModal(productId);
 }
 
 function openEditStock(id) {
@@ -2013,6 +2071,7 @@ function openEditStock(id) {
   document.getElementById("modalStatus").value = b.is_active ? "1" : "0";
   document.getElementById("modalStatusHint").style.display = "none";
   medCombo.sync();
+  medCombo.setLocked(false);
   document.getElementById("addStockModal").classList.add("open");
 }
 
@@ -2020,7 +2079,6 @@ function closeModal() {
   document.getElementById("addStockModal").classList.remove("open");
 }
 
-document.getElementById("openAddStock").addEventListener("click", () => openStockAddModal());
 document.getElementById("closeModal").addEventListener("click", closeModal);
 document.getElementById("cancelModal").addEventListener("click", closeModal);
 document.getElementById("addStockModal").addEventListener("click", e => { if (e.target === e.currentTarget) closeModal(); });
@@ -2037,7 +2095,7 @@ document.getElementById("confirmAddStock").addEventListener("click", async funct
     product_id: productId,
     supplier: document.getElementById("modalSupplier").value || null,
     quantity: qty,
-    unit_cost: document.getElementById("modalCost").value || 0,
+    unit_cost: document.getElementById("modalCost").value || null,
     manufacturing_date: document.getElementById("modalMfgDate").value || null,
     expiry_date: document.getElementById("modalExpiry").value || null,
     is_active: document.getElementById("modalStatus").value === "1",
@@ -2052,9 +2110,8 @@ document.getElementById("confirmAddStock").addEventListener("click", async funct
   btn.disabled = true;
   try {
     const data = await apiFetch(url, { method, body: JSON.stringify(payload) });
-    batches = data.stocks;
     closeModal();
-    renderTable();
+    applyServerData(data);
     showToast(data.message || "Saved successfully.");
   } catch (err) {
     const hint = document.getElementById("modalStatusHint");
@@ -2069,8 +2126,7 @@ function deleteStock(id, stockNo) {
   if (!confirm(`Delete batch "${stockNo}"? This cannot be undone.`)) return;
   apiFetch(ROUTES.destroy(id), { method: "DELETE" })
     .then(data => {
-      batches = data.stocks;
-      renderTable();
+      applyServerData(data);
       showToast(data.message || "Stock deleted successfully.");
     })
     .catch(err => alert(err.message));
@@ -2196,182 +2252,122 @@ document.getElementById("imgViewerClose").addEventListener("click", closeImageVi
 
 document.addEventListener("keydown", e => {
   if (e.key !== "Escape") return;
-  // Escape closes the image viewer first, then the details modal.
-  if (document.getElementById("imgViewer").classList.contains("open")) closeImageViewer();
-  else closeStockDetails();
+  // Escape closes the top-most layer first: image viewer, details, then the stocks modal.
+  const isOpen = id => document.getElementById(id).classList.contains("open");
+  if (isOpen("imgViewer")) closeImageViewer();
+  else if (isOpen("stockDetailsModal")) closeStockDetails();
+  else if (isOpen("addStockModal")) return;
+  else if (isOpen("productStocksModal")) closeProductStocks();
 });
 
 // ── Search / Filter ────────────────────────────────────────────────────────
 document.getElementById("searchBatch").addEventListener("input", () => { currentPage = 1; renderTable(); });
 document.getElementById("filterStatus").addEventListener("change", () => { currentPage = 1; renderTable(); });
 
-// ── Products modal (status overview) ────────────────────────────────────────
-let allProducts = [];
-const PRODUCTS_PAGE_SIZE = 50;
-let productsPage = 1;
-function showProductsModal() {
-  document.getElementById("productsModal").classList.add("open");
-  document.getElementById("productsSearch").value = "";
-  document.getElementById("productsSearchWrap").classList.remove("has-value");
-  productsPage = 1;
-  loadProducts();
+// ── "View Stocks" modal (all batches of one product) ──────────────────────
+let psProductId = null;
+
+function openProductStocks(productId) {
+  psProductId = productId;
+  document.getElementById("psSearch").value = "";
+  document.getElementById("psFilter").value = "";
+  renderStocksModal();
+  document.getElementById("productStocksModal").classList.add("open");
 }
-function hideProductsModal() {
-  document.getElementById("productsModal").classList.remove("open");
+
+function closeProductStocks() {
+  document.getElementById("productStocksModal").classList.remove("open");
+  psProductId = null;
 }
-function loadProducts() {
-  const list = document.getElementById("productsList");
-  document.getElementById("productsPager").hidden = true;
-  list.innerHTML = `<div class="pick-empty">Loading products…</div>`;
-  apiFetch(ROUTES.products, { method: "GET" })
-    .then(data => { allProducts = data.products || []; applyProductsFilter(); })
-    .catch(err => { list.innerHTML = `<div class="pick-empty">${err.message}</div>`; });
+
+// A batch is "low stock" when it still has units, but no more than the
+// shared threshold, and hasn't expired.
+function isLowStockBatch(b) {
+  return b.status !== "Expired" && b.quantity > 0 && b.quantity <= LOW_STOCK_THRESHOLD;
 }
-function applyProductsFilter() {
-  const q = document.getElementById("productsSearch").value.trim().toLowerCase();
-  const filtered = q
-    ? allProducts.filter(p => (p.name || "").toLowerCase().includes(q) || (p.status || "").toLowerCase().includes(q))
-    : allProducts;
-  renderProductsList(filtered, q);
-}
-function renderProductsList(products, query = "") {
-  const list = document.getElementById("productsList");
-  if (!products.length) {
-    list.innerHTML = `<div class="pick-empty">${query ? "No products match your search." : "No products yet."}</div>`;
-    document.getElementById("productsPager").hidden = true;
+
+function renderStocksModal() {
+  const p = products.find(x => x.id === psProductId);
+  if (!p) { closeProductStocks(); return; }
+
+  document.getElementById("psThumb").innerHTML = productThumb(p);
+  document.getElementById("psTitle").textContent = p.name;
+
+  const own = batches.filter(b => b.product_id === p.id);
+  const sub = [p.generic_name, p.form].filter(Boolean).join(" · ");
+  document.getElementById("psSub").textContent =
+    `${sub ? sub + " · " : ""}${own.length} batch${own.length === 1 ? "" : "es"}` +
+    ` · ${own.reduce((s, b) => s + b.quantity, 0).toLocaleString()} units total`;
+  document.getElementById("psStatus").innerHTML =
+    `<span class="pill ${p.status === "In Stock" ? "ok" : "warning"}">${p.status}</span>`;
+
+  const search = document.getElementById("psSearch").value.trim().toLowerCase();
+  const filter = document.getElementById("psFilter").value;
+  const rows = own.filter(b =>
+    (!search || b.stock_no.toLowerCase().includes(search) || (b.supplier || "").toLowerCase().includes(search)) &&
+    (!filter || (filter === "Low Stock"
+      ? isLowStockBatch(b)
+      : b.status === filter))
+  );
+
+  const tbody = document.getElementById("psTableBody");
+  const empty = document.getElementById("psEmpty");
+  if (!rows.length) {
+    tbody.innerHTML = "";
+    empty.style.display = "block";
+    empty.innerHTML = own.length
+      ? "No batches match your search."
+      : "This product has no stock batches yet. Click <strong>+ Add Stock</strong> to create one.";
     return;
   }
-  const totalPages = Math.max(1, Math.ceil(products.length / PRODUCTS_PAGE_SIZE));
-  if (productsPage > totalPages) productsPage = totalPages;
-  if (productsPage < 1) productsPage = 1;
-  const startIdx = (productsPage - 1) * PRODUCTS_PAGE_SIZE;
-  const pageItems = products.slice(startIdx, startIdx + PRODUCTS_PAGE_SIZE);
-  renderProductsPager(products.length, totalPages, startIdx, pageItems.length);
-  list.innerHTML = pageItems.map(p => {
-    const outOfStock = p.status === "Out of Stock";
-    // No batches to activate: use available_count from the API if provided, else fall back to batch_count
-    const noBatches = outOfStock && (p.available_count !== undefined ? p.available_count === 0 : p.batch_count === 0);
-    const clickable = outOfStock && !noBatches;
-    const pillCls = p.status === "In Stock" ? "ok" : "warning";
-    const initial = p.name ? p.name.charAt(0).toUpperCase() : "?";
-    const safeName = p.name.replace(/'/g, "\\'");
-    const thumb = p.image
-      ? `<img class="pick-thumb" src="${p.image}" alt="">`
-      : `<div class="pick-thumb placeholder">${initial}</div>`;
-    return `<div class="pick-item ${clickable ? "clickable" : ""}" ${clickable ? `onclick="openAvailableStocks(${p.id}, '${safeName}')"` : ""}>
-      ${thumb}
-      <div class="pick-info">
-        <div class="pick-name">${p.name}</div>
-        <div class="pick-sub">${p.batch_count} batch${p.batch_count === 1 ? "" : "es"} recorded</div>
-      </div>
-      <span class="pill ${pillCls}">${p.status}</span>
-      ${noBatches ? `<button type="button" class="btn-sm primary" style="padding:5px 10px;font-size:11px;white-space:nowrap;" onclick="event.stopPropagation(); openStockAddForProduct(${p.id})">+ Add Stock</button>` : ""}
-      ${clickable ? `<span class="pick-chevron"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg></span>` : ""}
-    </div>`;
+  empty.style.display = "none";
+
+  tbody.innerHTML = rows.map(b => {
+    const qc = b.quantity <= 50 ? "qty-badge qty-low" : "qty-badge qty-ok";
+    // Only an inactive batch that still has stock and hasn't expired can be switched on.
+    const canActivate = b.status === "Inactive";
+    return `<tr class="stock-table-row" onclick="openStockDetails(${b.id})" title="View stock details">
+      <td><span class="stock-num">${escHtml(b.stock_no)}</span></td>
+      <td style="font-size:12px;color:var(--muted);">${escHtml(b.supplier) || "—"}</td>
+      <td><span class="${qc}">${b.quantity.toLocaleString()}</span></td>
+      <td style="font-size:12px;color:var(--muted);">${fmtMoney(b.unit_cost)}</td>
+      <td style="font-size:12px;color:var(--muted);">${fmtDate(b.manufacturing_date)}</td>
+      <td style="font-size:12px;color:var(--muted);">${fmtDate(b.expiry_date)}</td>
+      <td>${statusPill(b.status)}</td>
+      <td style="font-size:12px;color:var(--muted);">${fmtDate(b.added)}</td>
+      <td>
+        <div class="row-actions">
+          ${canActivate ? `<button class="row-action-btn activate" title="Make this the active batch" onclick="event.stopPropagation(); activateStock(${b.id})">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+          </button>` : ""}
+          <button class="row-action-btn edit" title="Edit" onclick="event.stopPropagation(); openEditStock(${b.id})">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+          </button>
+          <button class="row-action-btn" title="Delete" onclick="event.stopPropagation(); deleteStock(${b.id}, '${escHtml(b.stock_no)}')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
+          </button>
+        </div>
+      </td>
+    </tr>`;
   }).join("");
-  list.scrollTop = 0;
-}
-
-function renderProductsPager(total, totalPages, startIdx, shown) {
-  const pager = document.getElementById("productsPager");
-  if (!total || totalPages <= 1) { pager.hidden = true; return; }
-  pager.hidden = false;
-
-  document.getElementById("productsPagerInfo").innerHTML =
-    `Showing <strong>${(startIdx + 1).toLocaleString()}–${(startIdx + shown).toLocaleString()}</strong> of <strong>${total.toLocaleString()}</strong> products`;
-
-  // Show at most 5 page numbers. Pages 1–5 show as-is; once the current page
-  // reaches the 5th, the window slides forward (e.g. 2–6, 3–7 …) and stops at the last page.
-  const MAX_VISIBLE = 5;
-  const winSize = Math.min(MAX_VISIBLE, totalPages);
-  let winStart = Math.max(1, productsPage - (MAX_VISIBLE - 2));
-  winStart = Math.min(winStart, totalPages - winSize + 1);
-  const pages = Array.from({ length: winSize }, (_, i) => winStart + i);
-  document.getElementById("productsPagerControls").innerHTML =
-    `<button class="pager-btn" type="button" data-page="${productsPage - 1}" ${productsPage === 1 ? "disabled" : ""}>‹ Prev</button>` +
-    pages.map(p => `<button class="pager-btn ${p === productsPage ? "active" : ""}" type="button" data-page="${p}">${p}</button>`).join("") +
-    `<button class="pager-btn" type="button" data-page="${productsPage + 1}" ${productsPage === totalPages ? "disabled" : ""}>Next ›</button>`;
-}
-document.getElementById("productsPagerControls").addEventListener("click", e => {
-  const btn = e.target.closest(".pager-btn");
-  if (!btn || btn.disabled || btn.classList.contains("active")) return;
-  productsPage = parseInt(btn.dataset.page, 10);
-  applyProductsFilter();
-});
-
-document.getElementById("productsSearch").addEventListener("input", e => {
-  document.getElementById("productsSearchWrap").classList.toggle("has-value", !!e.target.value);
-  productsPage = 1;
-  applyProductsFilter();
-});
-document.getElementById("productsSearchClear").addEventListener("click", () => {
-  const input = document.getElementById("productsSearch");
-  input.value = "";
-  document.getElementById("productsSearchWrap").classList.remove("has-value");
-  productsPage = 1;
-  applyProductsFilter();
-  input.focus();
-});
-document.getElementById("openProductsModal").addEventListener("click", showProductsModal);
-document.getElementById("closeProductsModal").addEventListener("click", hideProductsModal);
-document.getElementById("productsModal").addEventListener("click", e => { if (e.target === e.currentTarget) hideProductsModal(); });
-
-// ── Available stocks modal (per out-of-stock product) ───────────────────────
-let availableStocksProductId = null;
-function openAvailableStocks(productId, productName) {
-  availableStocksProductId = productId;
-  document.getElementById("productsModal").classList.remove("open");
-  document.getElementById("availableStocksModal").classList.add("open");
-  document.getElementById("availableStocksTitle").textContent = `Available Batches — ${productName}`;
-  const list = document.getElementById("availableStocksList");
-  list.innerHTML = `<div class="pick-empty">Loading batches…</div>`;
-
-  apiFetch(ROUTES.availableStocks(productId), { method: "GET" })
-    .then(data => renderAvailableStocksList(data.stocks))
-    .catch(err => { list.innerHTML = `<div class="pick-empty">${err.message}</div>`; });
-}
-function hideAvailableStocksModal() {
-  document.getElementById("availableStocksModal").classList.remove("open");
-}
-function renderAvailableStocksList(stocks) {
-  const list = document.getElementById("availableStocksList");
-  if (!stocks.length) {
-    list.innerHTML = `<div class="pick-empty">No available batches for this product yet. Try adding a new stock batch instead.
-      <div style="margin-top:12px;"><button type="button" class="btn-sm primary" onclick="openStockAddForProduct(${availableStocksProductId})">+ Add Stock</button></div></div>`;
-    return;
-  }
-  list.innerHTML = stocks.map(s => `
-    <div class="pick-item clickable" onclick="activateStock(${s.id})">
-      <div class="pick-thumb placeholder">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/></svg>
-      </div>
-      <div class="pick-info">
-        <div class="pick-name">${s.stock_no} <span style="font-weight:500;color:var(--muted);">· ${s.quantity.toLocaleString()} units</span></div>
-        <div class="pick-sub">Expires ${fmtDate(s.expiry_date)} · ${s.supplier || "No supplier listed"}</div>
-      </div>
-      <span class="pick-chevron"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg></span>
-    </div>
-  `).join("");
 }
 
 function activateStock(stockId) {
   apiFetch(ROUTES.activate(stockId), { method: "PUT" })
     .then(data => {
-      batches = data.stocks;
-      renderTable();
-      hideAvailableStocksModal();
-      hideProductsModal();
+      applyServerData(data);
       showToast(data.message || "Stock activated.");
     })
     .catch(err => alert(err.message));
 }
 
-document.getElementById("closeAvailableStocksModal").addEventListener("click", hideAvailableStocksModal);
-document.getElementById("availableStocksModal").addEventListener("click", e => { if (e.target === e.currentTarget) hideAvailableStocksModal(); });
-document.getElementById("backToProducts").addEventListener("click", () => {
-  hideAvailableStocksModal();
-  showProductsModal();
+document.getElementById("psSearch").addEventListener("input", renderStocksModal);
+document.getElementById("psFilter").addEventListener("change", renderStocksModal);
+document.getElementById("psAddBtn").addEventListener("click", () => {
+  if (psProductId !== null) openStockAddModal(psProductId);
 });
+document.getElementById("closeProductStocks").addEventListener("click", closeProductStocks);
+document.getElementById("productStocksModal").addEventListener("click", e => { if (e.target === e.currentTarget) closeProductStocks(); });
 
 // ── Init ───────────────────────────────────────────────────────────────────
 // Deep link from the dashboard: /admin/stocks?status=low-stock
@@ -2383,8 +2379,8 @@ document.getElementById("backToProducts").addEventListener("click", () => {
     "out-of-stock": "Out of Stock",
     "expired": "Expired",
     "expiring-soon": "Expiring Soon",
-    "active": "Active",
-    "inactive": "Inactive",
+    "active": "In Stock",
+    "inactive": "",
     "all": ""
   };
   if (param in map) document.getElementById("filterStatus").value = map[param];

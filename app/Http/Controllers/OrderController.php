@@ -35,7 +35,7 @@ class OrderController extends Controller
     {
         $validated = $request->validate([
             'product_id' => ['required', 'integer', 'exists:products,id'],
-            'quantity'   => ['nullable', 'integer', 'min:1', 'max:99'],
+            'quantity'   => ['nullable', 'integer', 'min:1'],
         ]);
 
         $product = Product::active()->find($validated['product_id']);
@@ -44,11 +44,20 @@ class OrderController extends Controller
             return redirect()->route('home')->with('error', 'This product is no longer available.');
         }
 
+        // The ceiling is the product's total stock across every batch.
+        $available = $product->availableStock();
+
+        if ($available < 1) {
+            return redirect()->route('product.show', $product)->with('error', 'This product is out of stock.');
+        }
+
+        $quantity = min($validated['quantity'] ?? 1, $available);
+
         session(['pending_order' => [
             'source' => 'buy_now',
             'items'  => [[
                 'product_id' => $product->id,
-                'quantity'   => $validated['quantity'] ?? 1,
+                'quantity'   => $quantity,
                 'cart_id'    => null,
             ]],
         ]]);
@@ -72,7 +81,7 @@ class OrderController extends Controller
             ->whereIn('id', $validated['cart_ids'])
             ->with('product')
             ->get()
-            ->filter(fn (Cart $c) => $c->product !== null && $c->product->is_active)
+            ->filter(fn (Cart $c) => $c->product !== null && $c->product->is_active && $c->maxQuantity() > 0)
             ->values();
 
         if ($cartRows->isEmpty()) {
@@ -84,7 +93,7 @@ class OrderController extends Controller
             'source' => 'cart',
             'items'  => $cartRows->map(fn (Cart $c) => [
                 'product_id' => $c->product_id,
-                'quantity'   => $c->quantity,
+                'quantity'   => $c->clampedQuantity(),   // never above total stock across all batches
                 'cart_id'    => $c->id,
             ])->all(),
         ]]);
@@ -190,8 +199,10 @@ class OrderController extends Controller
                         throw new RuntimeException('One of the items in your order is no longer available.');
                     }
 
-                    $quantity = max(1, min(99, (int) $row['quantity']));
+                    $quantity = max(1, (int) $row['quantity']);
 
+                    // availableStock() totals every batch; deductStock() below
+                    // rolls over to the next batch when the active one runs out.
                     if ($product->availableStock() < $quantity) {
                         throw new RuntimeException(
                             "Not enough stock for \"{$product->name}\". Only {$product->availableStock()} left."
@@ -430,7 +441,7 @@ class OrderController extends Controller
                     return null;
                 }
 
-                $quantity = max(1, min(99, (int) $row['quantity']));
+                $quantity = max(1, (int) $row['quantity']);
 
                 return [
                     'product'         => $product,

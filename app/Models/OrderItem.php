@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class OrderItem extends Model
 {
@@ -34,10 +35,20 @@ class OrderItem extends Model
         return $this->belongsTo(Product::class);
     }
 
-    /** The single stock batch this item's quantity was deducted from. */
+    /** The first (primary) stock batch this item was deducted from — see allocations() for all of them. */
     public function stock(): BelongsTo
     {
         return $this->belongsTo(Stock::class);
+    }
+
+    /**
+     * Every stock batch this item's quantity was drawn from. A big order can
+     * span several batches when the active one runs out, so cancelling must
+     * put each part back into the batch it came from.
+     */
+    public function allocations(): HasMany
+    {
+        return $this->hasMany(OrderItemStock::class);
     }
 
     // ── Helpers ─────────────────────────────────────────────────────────────

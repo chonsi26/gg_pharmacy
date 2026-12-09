@@ -205,26 +205,18 @@ class AdminOrdersController extends Controller
                     ]);
                 }
 
-                // One batch must cover the whole line (order_items.stock_id is a single batch).
-                $stock = Stock::where('product_id', $product->id)
-                    ->where('is_active', true)
-                    ->where('quantity', '>=', $qty)
-                    ->where(fn ($q) => $q->whereNull('expiry_date')->orWhere('expiry_date', '>=', now()))
-                    ->orderByRaw('expiry_date is null')
-                    ->orderBy('expiry_date')
-                    ->lockForUpdate()
-                    ->first();
-
-                if (! $stock) {
+                // The line may span several batches: the total across all of them
+                // must cover it, and deductStock() rolls over between batches.
+                if ($product->availableStock() < $qty) {
                     throw ValidationException::withMessages([
-                        'items' => "Not enough available stock for \"{$product->name}\" (requested {$qty}).",
+                        'items' => "Not enough available stock for \"{$product->name}\" (requested {$qty}, only {$product->availableStock()} left).",
                     ]);
                 }
 
                 $lineSubtotal = round($product->price * $qty, 2);
                 $subtotal    += $lineSubtotal;
 
-                $lines[] = compact('i', 'product', 'stock', 'qty', 'lineSubtotal');
+                $lines[] = compact('i', 'product', 'qty', 'lineSubtotal');
             }
 
             // Cash must cover the total; app orders are paid in full.
@@ -256,10 +248,9 @@ class AdminOrdersController extends Controller
             $order->save();
 
             foreach ($lines as $l) {
-                OrderItem::create([
+                $item = OrderItem::create([
                     'order_id'          => $order->id,
                     'product_id'        => $l['product']->id,
-                    'stock_id'          => $l['stock']->id,
                     'quantity'          => $l['qty'],
                     'unit_price'        => $l['product']->price,
                     'unit_old_price'    => $l['product']->old_price,
@@ -267,7 +258,13 @@ class AdminOrdersController extends Controller
                     'prescription_file' => $this->storePublic($request->file("items.{$l['i']}.prescription_file"), 'prescriptions'),
                 ]);
 
-                $l['stock']->decrement('quantity', $l['qty']);
+                try {
+                    $this->orderService->deductStock($l['product'], $l['qty'], $item);
+                } catch (\RuntimeException $e) {
+                    throw ValidationException::withMessages([
+                        'items' => "Not enough available stock for \"{$l['product']->name}\". " . $e->getMessage(),
+                    ]);
+                }
             }
 
             return $order;
@@ -438,7 +435,9 @@ class AdminOrdersController extends Controller
                 $customer,
                 $message,
                 'Order Update',
-                "order-{$order->id}-ready"
+                // Includes ready_at: order IDs restart at 1 after "Reset orders", so the ID alone
+                // would reuse an old key and Relay would silently skip the new SMS.
+                "order-{$order->id}-ready-" . ($order->ready_at?->timestamp ?? now()->timestamp)
             );
         } catch (\Throwable $e) {
             report($e);

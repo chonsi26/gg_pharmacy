@@ -31,6 +31,18 @@ class Cart extends Model
 
     // ── Helpers ─────────────────────────────────────────────────────────────
 
+    /** Most this row can ever be: the product's total available stock across all batches. */
+    public function maxQuantity(): int
+    {
+        return $this->product ? $this->product->availableStock() : 0;
+    }
+
+    /** The row's quantity, capped at what's actually available (never below 0). */
+    public function clampedQuantity(): int
+    {
+        return max(0, min($this->quantity, $this->maxQuantity()));
+    }
+
     public function subtotal(): float
     {
         return round($this->product->price * $this->quantity, 2);

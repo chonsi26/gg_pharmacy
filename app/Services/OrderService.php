@@ -7,7 +7,7 @@ use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\Stock;
 use Illuminate\Support\Carbon;
-use RuntimeException;
+use Illuminate\Support\Facades\DB;
 
 class OrderService
 {
@@ -19,47 +19,77 @@ class OrderService
     public const PICKUP_EXPIRY_HOURS = 5;
 
     /**
-     * Deduct `$quantity` units from `$product`'s single ongoing active
-     * stock batch. The system only ever allows one such batch per product,
-     * so there's nothing to split across — just find it, lock it, and take
-     * from it. Records which batch was used on `$item->stock_id` so it can
-     * be restored precisely if the order is cancelled.
+     * Deduct `$quantity` units from `$product`. Draws from the active batch
+     * first; when it runs out mid-order, the next best batch (best quantity +
+     * safest expiry) automatically becomes the active one and supplies the
+     * rest. Every batch used is recorded in order_item_stocks so cancelling
+     * restores each part precisely; `$item->stock_id` keeps the first batch
+     * used. Throws RuntimeException when total stock is insufficient.
      */
     public function deductStock(Product $product, int $quantity, OrderItem $item): void
     {
-        $stock = $product->stocks()
-            ->where('is_active', true)
-            ->where('quantity', '>=', $quantity)
-            ->where(function ($q) {
-                $q->whereNull('expiry_date')->orWhere('expiry_date', '>=', now());
-            })
-            ->lockForUpdate()
-            ->first();
+        DB::transaction(function () use ($product, $quantity, $item) {
+            $allocations = Stock::deduct($product->id, $quantity);
 
-        if (! $stock) {
-            throw new RuntimeException("Not enough stock available for \"{$product->name}\".");
-        }
+            foreach ($allocations as $slice) {
+                $item->allocations()->create($slice);
+            }
 
-        $stock->decrement('quantity', $quantity);
-
-        $item->update(['stock_id' => $stock->id]);
+            $item->update(['stock_id' => $allocations[0]['stock_id']]);
+        });
     }
 
     /**
-     * Add every order item's quantity back to the exact stock batch it was
-     * deducted from. If that batch no longer exists (e.g. deleted since),
-     * `stock_id` will have been nulled out by the FK's nullOnDelete — in
-     * that case there's simply nothing to restore it to.
+     * Add every order item's quantity back to the exact batch(es) it was
+     * deducted from. If the order had emptied the batch that was active when
+     * it was placed (so the next batch took over), that original batch
+     * becomes the active one again; otherwise the product just keeps an
+     * active batch.
+     * Orders placed before allocations were recorded fall back to
+     * `stock_id`. A deleted batch (stock_id nulled by nullOnDelete) is
+     * skipped — there's nothing to restore it to.
      */
     public function releaseStock(Order $order): void
     {
-        $order->loadMissing('items');
+        DB::transaction(function () use ($order) {
+            $order->loadMissing('items.allocations');
 
-        foreach ($order->items as $item) {
-            if ($item->stock_id) {
-                Stock::whereKey($item->stock_id)->increment('quantity', $item->quantity);
+            // product_id => id of the batch that was active when the order was
+            // placed, set only when the order emptied it (i.e. caused a rollover).
+            $productIds = [];
+
+            foreach ($order->items as $item) {
+                $productIds[$item->product_id] = null;
+
+                if ($item->allocations->isNotEmpty()) {
+                    $slices = $item->allocations->sortBy('id')->values();
+
+                    foreach ($slices as $slice) {
+                        if ($slice->stock_id) {
+                            Stock::whereKey($slice->stock_id)->increment('quantity', $slice->quantity);
+                        }
+                    }
+
+                    // The first slice is the batch that was active at order time.
+                    if ($slices->first()->depleted && $slices->first()->stock_id) {
+                        $productIds[$item->product_id] = $slices->first()->stock_id;
+                    }
+                } elseif ($item->stock_id) {
+                    Stock::whereKey($item->stock_id)->increment('quantity', $item->quantity);
+                }
+
             }
-        }
+
+            foreach ($productIds as $productId => $originalStockId) {
+                $original = $originalStockId ? Stock::find($originalStockId) : null;
+
+                if ($original && $original->isAvailable()) {
+                    Stock::makeActive($original);   // hand the active role back
+                } else {
+                    Stock::ensureActiveFor($productId);
+                }
+            }
+        });
     }
 
     /**
@@ -68,12 +98,16 @@ class OrderService
      * them cancelled with reason "Order expired". Called opportunistically
      * whenever the orders page is loaded so the status is always fresh,
      * without needing a queue worker or scheduled task running.
+     *
+     * App-paid orders are skipped: they're already paid for and have no
+     * pickup timer (Order::hasPickupTimer()).
      */
     public function autoExpireReadyOrders(?int $userId = null): void
     {
         $cutoff = Carbon::now()->subHours(self::PICKUP_EXPIRY_HOURS);
 
         $query = Order::where('status', 'ready')
+            ->where('payment_method', '!=', 'app')
             ->whereNotNull('ready_at')
             ->where('ready_at', '<=', $cutoff);
 
@@ -81,9 +115,11 @@ class OrderService
             $query->where('user_id', $userId);
         }
 
-        $query->with('items')->get()->each(function (Order $order) {
-            $this->releaseStock($order);
-            $order->markCancelled('Order expired');
+        $query->with('items.allocations')->get()->each(function (Order $order) {
+            DB::transaction(function () use ($order) {
+                $this->releaseStock($order);
+                $order->markCancelled('Order expired');
+            });
         });
     }
 }
