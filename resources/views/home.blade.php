@@ -1231,6 +1231,10 @@ showSlide(currentIndex); autoplay();
     <div class="modal-title">Welcome Back!</div>
     <div class="modal-subtitle">Sign in to your account to continue</div>
 
+    @if(session('password_reset_success'))
+      <div class="modal-alert-success"><i class="fas fa-check-circle"></i> Your password has been changed. Please log in with your new password.</div>
+    @endif
+
     @if($errors->hasBag('login'))
       <div class="modal-alert-error">
         @foreach($errors->getBag('login')->all() as $err)
@@ -1261,7 +1265,7 @@ showSlide(currentIndex); autoplay();
           </button>
         </div>
       </div>
-      <!--<div class="modal-forgot"><a href="#">Forgot Password?</a></div> -->
+      <div class="modal-forgot"><a href="#" id="forgotPasswordLink">Forgot Password?</a></div>
       <button type="submit" class="modal-login-btn">LOG IN</button>
     </form>
 
@@ -1398,6 +1402,10 @@ showSlide(currentIndex); autoplay();
     <div class="modal-register">Already registered? <a href="#" id="switchToLogin">Log in here</a></div>
   </div>
 </div>
+
+{{-- OTP verification modal (opens after registration) --}}
+@include('partials.otp_modal')
+@include('partials.forgot_password_modals')
 
 <!-- SHIPPING BAR -->
 <div class="shipping-bar">
@@ -1850,6 +1858,66 @@ showSlide(currentIndex); autoplay();
       input.value = val;
     });
   });
+</script>
+
+{{-- ── Reserved phone number guard (walk-in orders) ─────────────────────────
+     09171589782 is used for walk-in orders, so it can't be registered or
+     used to log in. This is the client-side check; the SAME rule must also
+     be enforced on the server (see RegisterController / LoginController). --}}
+<script>
+(function () {
+  const RESERVED_PHONE = '09171589782';
+  const RESERVED_MSG   = 'This phone number is reserved for walk-in orders and cannot be used. Please use a different phone number.';
+
+  // Normalise 09171589782 / 9171589782 / 639171589782 / +63 917 158 9782 / 0917-158-9782
+  function normalizePH(value) {
+    let d = String(value || '').replace(/\D/g, '');
+    if (d.length === 12 && d.startsWith('63')) d = '0' + d.slice(2);
+    else if (d.length === 10 && d.startsWith('9')) d = '0' + d;
+    return d;
+  }
+  function isReserved(value) {
+    const v = String(value || '').trim();
+    if (v.includes('@')) return false;           // login field may be an email
+    return normalizePH(v) === RESERVED_PHONE;
+  }
+
+  function showError(form, input) {
+    clearError(form, input);
+    const box = document.createElement('div');
+    box.className = 'modal-alert-error js-reserved-phone-error';
+    box.innerHTML = '<div><i class="fas fa-exclamation-circle"></i> ' + RESERVED_MSG + '</div>';
+    form.parentNode.insertBefore(box, form);
+    input.classList.add('input-error');
+    input.focus();
+  }
+  function clearError(form, input) {
+    const old = form.parentNode.querySelector('.js-reserved-phone-error');
+    if (old) old.remove();
+    input.classList.remove('input-error');
+  }
+
+  function guard(formId, inputId) {
+    const form  = document.getElementById(formId);
+    const input = document.getElementById(inputId);
+    if (!form || !input) return;
+
+    form.addEventListener('submit', function (e) {
+      if (isReserved(input.value)) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        showError(form, input);
+      }
+    }, true);
+
+    input.addEventListener('input', function () {
+      if (!isReserved(input.value)) clearError(form, input);
+    });
+  }
+
+  guard('registerForm', 'regContact');   // Register: phone number field
+  guard('loginForm',    'loginEmail');   // Login: phone number or email field
+})();
 </script>
 
 <script>

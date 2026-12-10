@@ -1031,6 +1031,18 @@ tbody tr:last-child td { border-bottom: none; }
     .card-head .oh-left { gap: 8px !important; }
   }
 
+  #ordersBody tr.row-clickable { cursor: pointer; }
+
+  /* ── Full-size proof viewer ── */
+  .detail-proof-img-wrap img { cursor: zoom-in; }
+  #imageViewer { z-index: 1300; background: rgba(0,0,0,.9); padding: 48px 16px 16px; cursor: zoom-out; }
+  #imageViewer img { width: 100%; height: 100%; object-fit: contain; }
+  #imageViewer button {
+    position: absolute; top: 8px; right: 14px;
+    background: none; border: none; color: #fff; font-size: 30px; cursor: pointer;
+  }
+  img.zoomable { cursor: zoom-in; }
+
   /* ── Action cell ── */
   .action-cell { display: flex; gap: 6px; align-items: center; flex-wrap: nowrap; white-space: nowrap; }
   .action-cell > * { flex-shrink: 0; white-space: nowrap; }
@@ -1598,7 +1610,7 @@ tbody tr:last-child td { border-bottom: none; }
       <div class="detail-proof" id="dProofSection" style="display:none;">
         <div class="detail-proof-label">Proof of Payment</div>
         <div class="detail-proof-img-wrap" id="dProofImgWrap">
-          <img id="dProofImage" src="" alt="Proof of payment">
+          <img id="dProofImage" src="" alt="Proof of payment" class="zoomable" tabindex="0" role="button" title="Click to view full image" onclick="openPrescriptionZoom(this.src, 'Proof of Payment')" onkeydown="if (event.key === 'Enter') this.click()">
         </div>
         <div class="detail-proof-note" id="dProofNote">Customer already paid via online app — awaiting approval.</div>
         <!-- Stand-in for the customer-side upload (demo) -->
@@ -1627,31 +1639,6 @@ tbody tr:last-child td { border-bottom: none; }
   </div>
 </div>
 
-<!-- ═══════════════ CONFIRM APPROVE MODAL ═══════════════ -->
-<div class="modal-backdrop" id="confirmModal">
-  <div class="modal">
-    <div class="modal-header">
-      <h3 id="confirmModalHeader">Confirm Approval</h3>
-      <button class="modal-close" onclick="closeModal('confirmModal')">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-      </button>
-    </div>
-    <div class="modal-body">
-      <div class="confirm-icon">
-        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
-      </div>
-      <div class="confirm-text">
-        <h4 id="confirmTitle">Approve Order #1042?</h4>
-        <p id="confirmSub">This will generate a receipt and send a payment link to the customer.</p>
-      </div>
-    </div>
-    <div class="modal-footer">
-      <button class="btn-sm" onclick="closeModal('confirmModal')" style="background:var(--surface,#f4f5f8);color:var(--text);border:1.5px solid var(--border,#e8eaf0);">Cancel</button>
-      <button class="btn-sm primary" id="confirmApproveBtn" onclick="doApprove()">Approve & Generate Receipt</button>
-    </div>
-  </div>
-</div>
-
 <!-- ═══════════════ CANCEL ORDER MODAL ═══════════════ -->
 <div class="modal-backdrop" id="cancelModal">
   <div class="modal">
@@ -1666,11 +1653,8 @@ tbody tr:last-child td { border-bottom: none; }
       <div class="field">
         <label for="cancelReasonSelect">Cancelation Reason</label>
         <select id="cancelReasonSelect" onchange="toggleOtherCancelReason()">
-          <option value="Cancelled">Cancelled</option>
-          <option value="Session Expired">Session Expired</option>
+          <option value="Cancelled">Admin/Staff Cancelation</option>
           <option value="Customer Request">Customer Request</option>
-          <option value="Out of Stock">Out of Stock</option>
-          <option value="Payment Failed">Payment Failed</option>
           <option value="Other">Other</option>
         </select>
       </div>
@@ -1713,68 +1697,185 @@ tbody tr:last-child td { border-bottom: none; }
   </div>
 </div>
 
-<!-- ═══════════════ ADD ORDER (MANUAL) MODAL ═══════════════ -->
+<!-- ═══════════════ ADD ORDER (MANUAL) MODAL — kiosk style ═══════════════ -->
 <style>
-  #addOrderModal .modal { max-width:640px; border-radius:8px; box-shadow:0 10px 30px rgba(0,0,0,.18); animation:none; }
-  #addOrderModal .modal-header { padding:16px 24px; }
+  /* Big two-pane modal: product kiosk on the left, current order on the right. */
+  #addOrderModal { padding:14px; -webkit-text-size-adjust:100%; text-size-adjust:100%; }
+  #addOrderModal button { -webkit-tap-highlight-color:transparent; touch-action:manipulation; }
+  body.ao-lock { overflow:hidden; }
+  #addOrderModal .modal { width:100%; max-width:1440px; height:100%; max-height:900px; margin:0 auto; border-radius:10px; box-shadow:0 10px 30px rgba(0,0,0,.18); animation:none; }
+  #addOrderModal .modal-header { padding:14px 22px; flex:0 0 auto; }
   #addOrderModal .modal-header h3 { font-size:15px; font-weight:600; }
-  #addOrderModal .modal-body { padding:20px 24px; }
-  #addOrderModal .modal-footer { padding:14px 24px; background:var(--surface2); }
-  #addOrderModal .field { margin-bottom:14px; }
-  #addOrderModal .field label { font-size:12.5px; font-weight:500; text-transform:none; letter-spacing:0; color:var(--text); margin-bottom:5px; }
-  #addOrderModal .field input, #addOrderModal .field select { height:38px; border:1px solid var(--border); border-radius:6px; font-size:13.5px; }
-  #addOrderModal .field input:focus, #addOrderModal .field select:focus { border-color:#6b7280; box-shadow:0 0 0 3px rgba(107,114,128,.15); }
-  #addOrderModal .field input[type=file] { height:auto; padding:7px 10px; font-size:12.5px; }
+  #addOrderModal .modal-footer { padding:12px 22px; background:var(--surface2); flex:0 0 auto; align-items:center; }
 
-  .ao-intro { font-size:13px; color:var(--muted); margin:0 0 18px; line-height:1.5; }
-  .ao-grid { display:grid; grid-template-columns:1fr 1fr; gap:0 16px; }
-  .ao-grid .full { grid-column:1 / -1; }
-  .ao-section { font-size:13px; font-weight:600; color:var(--text); padding-bottom:8px; margin:0 0 14px; border-bottom:1px solid var(--border); }
-  .ao-divider { height:0; margin:22px 0 18px; }
-  .ao-item { margin-bottom:8px; }
-  .ao-row { display:grid; grid-template-columns:1fr 76px 96px 30px; gap:8px; align-items:center; }
-  .ao-row select, .ao-row input { width:100%; height:38px; padding:0 10px; border:1px solid var(--border); border-radius:6px; background:var(--input-bg); color:var(--text); font-size:13px; font-family:inherit; outline:none; }
-  .ao-row select:focus, .ao-row input:focus { border-color:#6b7280; box-shadow:0 0 0 3px rgba(107,114,128,.15); }
-  .ao-prod { min-width:0; }
-  .ao-prod input[type=text] { text-overflow:ellipsis; }
-  .ao-prod-panel { display:none; position:fixed; z-index:2000; background:var(--surface); border:1px solid var(--border); border-radius:6px; box-shadow:0 8px 24px rgba(0,0,0,.16); max-height:260px; overflow-y:auto; }
-  .ao-prod-item { padding:8px 12px; font-size:13px; color:var(--text); cursor:pointer; }
-  .ao-prod-item + .ao-prod-item { border-top:1px solid var(--border); }
-  .ao-prod-item:hover, .ao-prod-item.active { background:var(--surface2); }
-  .ao-prod-item.disabled { opacity:.5; cursor:not-allowed; }
-  .ao-prod-item.disabled:hover { background:transparent; }
-  .ao-prod-name { font-weight:500; }
-  .ao-prod-meta { font-size:12px; color:var(--muted); margin-top:2px; }
-  .ao-prod-empty { padding:10px 12px; font-size:13px; color:var(--muted); }
-  .ao-line-total { font-size:13px; font-weight:500; text-align:right; }
-  .ao-remove { width:30px; height:30px; border:none; border-radius:6px; background:transparent; color:var(--muted); cursor:pointer; font-size:18px; line-height:1; }
+  .ao-layout { flex:1 1 auto; min-height:0; display:grid; grid-template-columns:minmax(0,1fr) 400px; }
+
+  /* ── Kiosk (left) ── */
+  .ao-kiosk { display:flex; flex-direction:column; min-height:0; min-width:0; border-right:1px solid var(--border); }
+  .ao-searchbar { flex:0 0 auto; display:flex; align-items:center; gap:10px; padding:14px 18px; border-bottom:1px solid var(--border); background:var(--surface); }
+  .ao-search { position:relative; flex:1 1 auto; }
+  .ao-search svg { position:absolute; left:14px; top:50%; transform:translateY(-50%); color:var(--muted); pointer-events:none; }
+  .ao-search input { width:100%; height:46px; padding:0 40px 0 44px; border:1.5px solid var(--border); border-radius:10px; background:var(--input-bg); color:var(--text); font-size:15px; font-family:inherit; outline:none; }
+  .ao-search input:focus { border-color:#6b7280; box-shadow:0 0 0 3px rgba(107,114,128,.15); }
+  .ao-search-clear { display:none; position:absolute; right:8px; top:50%; transform:translateY(-50%); width:30px; height:30px; border:none; border-radius:6px; background:transparent; color:var(--muted); font-size:20px; line-height:1; cursor:pointer; }
+  .ao-search-clear:hover { background:var(--surface2); color:var(--text); }
+  .ao-result-count { flex:0 0 auto; font-size:12.5px; color:var(--muted); white-space:nowrap; }
+
+  .ao-products-wrap { flex:1 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; padding:16px 18px 20px; background:var(--surface2); }
+  .ao-products { display:grid; grid-template-columns:repeat(auto-fill, minmax(176px, 1fr)); gap:14px; }
+  .ao-pager { flex:0 0 auto; display:flex; flex-wrap:nowrap; align-items:center; gap:6px; padding:10px 12px; overflow-x:auto; overscroll-behavior-x:contain; -webkit-overflow-scrolling:touch; scrollbar-width:thin; border-top:1px solid var(--border); background:var(--surface); }
+  .ao-pager > :first-child { margin-left:auto; }
+  .ao-pager > :last-child { margin-right:auto; }
+  .ao-pg { flex:0 0 auto; min-width:36px; height:36px; padding:0 10px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font-size:13.5px; font-weight:500; font-family:inherit; cursor:pointer; }
+  .ao-pg:hover:not(:disabled):not(.active) { background:var(--surface2); border-color:#9ca3af; }
+  .ao-pg.active { background:#1f2937; border-color:#1f2937; color:#fff; cursor:default; }
+  [data-theme="dark"] .ao-pg.active { background:#e5e7eb; border-color:#e5e7eb; color:#111827; }
+  .ao-pg:disabled { opacity:.4; cursor:not-allowed; }
+  .ao-state { grid-column:1 / -1; padding:60px 10px; text-align:center; font-size:14px; color:var(--muted); }
+
+  .ao-card { position:relative; display:flex; flex-direction:column; text-align:left; padding:0; border:1.5px solid var(--border); border-radius:12px; background:var(--surface); color:var(--text); font-family:inherit; cursor:pointer; overflow:hidden; transition:border-color .12s, box-shadow .12s, transform .08s; }
+  .ao-card:hover { border-color:#9ca3af; box-shadow:0 4px 14px rgba(0,0,0,.10); }
+  .ao-card:active { transform:scale(.98); }
+  .ao-card:focus-visible { outline:2px solid #6b7280; outline-offset:2px; }
+  .ao-card.in-cart { border-color:var(--primary,#f63b3b); }
+  .ao-card-img { position:relative; display:block; width:100%; height:0; padding-top:100%; background:var(--surface2); border-bottom:1px solid var(--border); overflow:hidden; }
+  .ao-card-img img { position:absolute; top:0; right:0; bottom:0; left:0; width:100%; height:100%; object-fit:contain; padding:10px; background:#fff; }
+  .ao-card-ph { position:absolute; top:0; right:0; bottom:0; left:0; display:flex; align-items:center; justify-content:center; font-size:38px; font-weight:600; color:var(--muted); opacity:.6; }
+  .ao-card-rx { position:absolute; top:8px; left:8px; z-index:1; padding:2px 7px; font-size:11px; font-weight:600; border-radius:5px; background:#1f2937; color:#fff; }
+  .ao-card-inc { display:none; position:absolute; top:8px; right:8px; z-index:1; min-width:26px; height:26px; padding:0 8px; align-items:center; justify-content:center; font-size:13px; font-weight:600; border-radius:13px; background:var(--primary,#f63b3b); color:#fff; }
+  .ao-card.in-cart .ao-card-inc { display:inline-flex; }
+  .ao-card-body { display:flex; flex-direction:column; gap:3px; padding:10px 12px 12px; }
+  .ao-card-name { font-size:13.5px; font-weight:600; line-height:1.3; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; min-height:2.6em; }
+  .ao-card-sub { font-size:12px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .ao-card-row { display:flex; justify-content:space-between; align-items:baseline; gap:8px; margin-top:4px; }
+  .ao-card-price { font-size:15px; font-weight:700; }
+  .ao-card-stock { font-size:11.5px; color:var(--muted); white-space:nowrap; }
+
+  /* ── Current order (right) ── */
+  .ao-cart { display:flex; flex-direction:column; min-height:0; min-width:0; background:var(--surface); }
+  .ao-cart-head { flex:0 0 auto; display:flex; align-items:center; justify-content:space-between; padding:14px 18px; border-bottom:1px solid var(--border); font-size:14px; font-weight:600; }
+  .ao-cart-head small { font-weight:400; color:var(--muted); margin-left:6px; }
+  .ao-link-btn { border:none; background:none; padding:4px 6px; font-size:12.5px; font-family:inherit; color:var(--muted); cursor:pointer; border-radius:6px; }
+  .ao-link-btn:hover { background:var(--surface2); color:var(--text); }
+  .ao-cart-list { flex:1 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain; padding:6px 18px; }
+  .ao-empty { padding:50px 12px; text-align:center; font-size:13.5px; color:var(--muted); line-height:1.6; }
+
+  .ao-line { padding:12px 0; border-bottom:1px solid var(--border); }
+  .ao-line:last-child { border-bottom:none; }
+  .ao-line-top { display:flex; gap:10px; align-items:flex-start; }
+  .ao-thumb { position:relative; flex:0 0 46px; width:46px; height:46px; border:1px solid var(--border); border-radius:8px; background:var(--surface2); overflow:hidden; display:flex; align-items:center; justify-content:center; font-size:16px; font-weight:600; color:var(--muted); }
+  .ao-thumb img { position:absolute; top:0; right:0; bottom:0; left:0; width:100%; height:100%; object-fit:contain; background:#fff; padding:3px; }
+  .ao-line-info { flex:1 1 auto; min-width:0; }
+  .ao-line-name { font-size:13px; font-weight:600; line-height:1.3; }
+  .ao-line-each { font-size:12px; color:var(--muted); margin-top:2px; }
+  .ao-remove { flex:0 0 auto; width:28px; height:28px; border:none; border-radius:6px; background:transparent; color:var(--muted); cursor:pointer; font-size:18px; line-height:1; }
   .ao-remove:hover { background:var(--surface2); color:var(--text); }
-  .ao-upload { margin-top:6px; padding:10px 12px; border:1px solid var(--border); border-radius:6px; background:var(--surface2); }
-  .ao-upload label { display:block; font-size:12.5px; font-weight:500; color:var(--text); margin-bottom:5px; }
-  .ao-upload input[type=file] { width:100%; font-size:12.5px; color:var(--text); }
-  .ao-add-btn { margin-top:4px; padding:6px 12px; font-size:12.5px; font-weight:500; border:1px solid var(--border); border-radius:6px; background:var(--surface); color:var(--text); cursor:pointer; font-family:inherit; }
-  .ao-add-btn:hover { background:var(--surface2); border-color:#9ca3af; }
-  .ao-total { display:flex; justify-content:space-between; align-items:center; border-top:1px solid var(--border); margin-top:14px; padding-top:12px; font-size:14px; font-weight:600; }
-  .ao-hint { font-size:12px; color:var(--muted); margin:2px 0 0; line-height:1.5; }
-  #addOrderModal .field.ao-suggest-host { position:relative; }
-  .ao-suggest { display:none; position:absolute; left:0; right:0; top:100%; margin-top:4px; z-index:30; background:var(--surface); border:1px solid var(--border); border-radius:6px; box-shadow:0 8px 24px rgba(0,0,0,.16); max-height:240px; overflow-y:auto; }
-  .ao-suggest-item { display:flex; justify-content:space-between; gap:12px; align-items:center; padding:9px 12px; font-size:13px; color:var(--text); cursor:pointer; }
-  .ao-suggest-item + .ao-suggest-item { border-top:1px solid var(--border); }
-  .ao-suggest-item:hover, .ao-suggest-item.active { background:var(--surface2); }
-  .ao-suggest-phone { font-size:12px; color:var(--muted); white-space:nowrap; }
-  #addOrderModal .field input.ao-locked { background:var(--surface2); color:var(--muted); cursor:not-allowed; }
-  .ao-error { display:none; font-size:12.5px; color:var(--red); background:var(--red-light); border:1px solid var(--red); border-radius:6px; padding:8px 12px; margin-top:14px; }
-  .ao-btn { padding:8px 16px; font-size:13px; font-weight:500; font-family:inherit; border-radius:6px; cursor:pointer; border:1px solid var(--border); background:var(--surface); color:var(--text); }
+  .ao-line-ctl { display:flex; align-items:center; justify-content:space-between; margin-top:8px; padding-left:56px; }
+  .ao-stepper { display:inline-flex; align-items:center; border:1px solid var(--border); border-radius:8px; overflow:hidden; background:var(--input-bg); }
+  .ao-stepper button { width:34px; height:34px; border:none; background:transparent; color:var(--text); font-size:18px; line-height:1; cursor:pointer; font-family:inherit; }
+  .ao-stepper button:hover { background:var(--surface2); }
+  .ao-stepper input { width:52px; height:34px; border:none; border-left:1px solid var(--border); border-right:1px solid var(--border); text-align:center; font-size:14px; font-family:inherit; background:transparent; color:var(--text); outline:none; -moz-appearance:textfield; }
+  .ao-stepper input::-webkit-outer-spin-button, .ao-stepper input::-webkit-inner-spin-button { -webkit-appearance:none; margin:0; }
+  .ao-line-total { font-size:14px; font-weight:600; }
+
+  .ao-date-row { flex:0 0 auto; display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 18px; border-top:1px solid var(--border); background:var(--surface2); }
+  .ao-date-row label { font-size:12.5px; font-weight:500; color:var(--text); white-space:nowrap; }
+  .ao-date-row input { flex:1 1 auto; min-width:0; max-width:230px; height:36px; padding:0 10px; border:1px solid var(--border); border-radius:8px; background:var(--input-bg); color:var(--text); font-size:13px; font-family:inherit; outline:none; }
+  .ao-sum { display:flex; justify-content:space-between; align-items:flex-end; gap:12px; margin-bottom:12px; }
+  .ao-sum-col { display:flex; flex-direction:column; gap:2px; min-width:0; }
+  .ao-sum-col.right { align-items:flex-end; text-align:right; }
+  .ao-sum-label { font-size:12.5px; color:var(--muted); }
+  .ao-sum-label small { font-size:12.5px; }
+  .ao-sum-total { font-size:22px; font-weight:700; line-height:1.1; }
+  .ao-sum-change { font-size:15px; font-weight:600; }
+  .ao-cart-title small { margin-left:6px; }
+  .ao-cart-foot { flex:0 0 auto; padding:14px 18px 16px; border-top:1px solid var(--border); background:var(--surface); }
+  .ao-foot-row { display:flex; justify-content:space-between; align-items:center; font-size:13px; margin-bottom:10px; }
+  .ao-foot-row .muted { color:var(--muted); }
+  .ao-foot-total { font-size:20px; font-weight:700; margin:2px 0 12px; }
+  .ao-foot-field { margin-bottom:10px; }
+  .ao-foot-field label { display:block; font-size:12.5px; font-weight:500; color:var(--text); margin-bottom:5px; }
+  .ao-foot-field input { width:100%; height:40px; padding:0 12px; border:1px solid var(--border); border-radius:8px; background:var(--input-bg); color:var(--text); font-size:14px; font-family:inherit; outline:none; }
+  .ao-foot-field input:focus { border-color:#6b7280; box-shadow:0 0 0 3px rgba(107,114,128,.15); }
+  .ao-pay-wrap { display:flex; gap:8px; }
+  .ao-pay-wrap input { flex:1 1 auto; font-size:16px; font-weight:600; }
+  .ao-exact { flex:0 0 auto; padding:0 14px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font-size:12.5px; font-weight:500; font-family:inherit; cursor:pointer; }
+  .ao-exact:hover { background:var(--surface2); border-color:#9ca3af; }
+  .ao-error { display:none; font-size:12.5px; color:var(--red); background:var(--red-light); border:1px solid var(--red); border-radius:6px; padding:8px 12px; margin-top:10px; }
+
+  .ao-foot-note { flex:1 1 auto; font-size:12.5px; color:var(--muted); line-height:1.4; }
+  .ao-btn { padding:9px 18px; font-size:13px; font-weight:500; font-family:inherit; border-radius:6px; cursor:pointer; border:1px solid var(--border); background:var(--surface); color:var(--text); }
   .ao-btn:hover { background:var(--surface2); border-color:#9ca3af; }
   .ao-btn.primary { background:#1f2937; border-color:#1f2937; color:#fff; }
   .ao-btn.primary:hover { background:#111827; border-color:#111827; }
   .ao-btn:disabled { opacity:.55; cursor:not-allowed; }
   [data-theme="dark"] .ao-btn.primary { background:#e5e7eb; border-color:#e5e7eb; color:#111827; }
   [data-theme="dark"] .ao-btn.primary:hover { background:#fff; border-color:#fff; }
-  @media (max-width:560px) { .ao-grid { grid-template-columns:1fr; } .ao-row { grid-template-columns:1fr 70px 30px; } .ao-line-total { display:none; } }
+
+  /* Mobile-only pieces (hidden on desktop) */
+  .ao-mbar, .ao-back { display:none; }
+
+  /* ── Tablet / phone: full-screen kiosk + slide-up order sheet ── */
+  @media (max-width:980px) {
+    #addOrderModal { padding:0; top:0; right:0; bottom:0; left:0; height:100%; height:calc(var(--ao-vh, 1vh) * 100); align-items:stretch; }
+    #addOrderModal .modal { position:relative; width:100%; max-width:none; height:100%; max-height:none; margin:0; border-radius:0; }
+    #addOrderModal .modal-header { padding:12px 14px; }
+    #addOrderModal .modal-footer { padding:10px 14px calc(10px + env(safe-area-inset-bottom, 0px)); gap:8px; }
+    #addOrderModal .modal-footer .ao-btn { flex:1 1 0; padding:12px 16px; font-size:15px; }
+    #addOrderModal .modal:not(.ao-cart-open) .modal-footer { display:none; }   /* checkout lives in the order sheet */
+    #addOrderModal .ao-foot-note { display:none; }
+
+    .ao-layout { display:block; position:relative; overflow:hidden; }
+    .ao-kiosk { height:100%; border-right:none; }
+    .ao-searchbar { padding:10px 12px; }
+    .ao-search input { height:44px; font-size:16px; }               /* 16px stops iOS zooming on focus */
+    .ao-result-count { display:none; }
+    .ao-products-wrap { padding:10px; }
+    .ao-pager { gap:5px; padding:8px 10px; }
+    .ao-pg { min-width:40px; height:40px; padding:0 8px; }
+    .ao-card-img { padding-top:75%; }          /* 4:3 without aspect-ratio (older Android in-app browsers) */
+    .ao-card-img img { padding:6px; }
+    .ao-card-ph { font-size:30px; }
+    .ao-products { grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10px; }
+    .ao-card-body { padding:8px 10px 10px; }
+    .ao-card-name { font-size:13px; min-height:0; }
+    .ao-card-sub { display:none; }
+    .ao-card-price { font-size:14.5px; }
+
+    /* bottom bar: opens the order */
+    .ao-mbar { display:block; flex:0 0 auto; padding:10px 12px calc(10px + env(safe-area-inset-bottom, 0px)); border-top:1px solid var(--border); background:var(--surface); }
+    .ao-mbar-btn { display:flex; align-items:center; justify-content:space-between; gap:12px; width:100%; min-height:48px; padding:0 16px; border:none; border-radius:10px; background:#1f2937; color:#fff; font-size:15px; font-weight:600; font-family:inherit; cursor:pointer; }
+    [data-theme="dark"] .ao-mbar-btn { background:#e5e7eb; color:#111827; }
+    .ao-mbar-btn:disabled { opacity:.55; cursor:default; }
+    .ao-mbar-count { font-weight:500; opacity:.85; font-size:13.5px; }
+
+    /* the order panel becomes a sheet over the kiosk */
+    .ao-cart { position:absolute; top:0; right:0; bottom:0; left:0; z-index:5; overflow-y:auto; -webkit-overflow-scrolling:touch; transform:translateY(100%); visibility:hidden; transition:transform .22s ease, visibility 0s linear .22s; }
+    .modal.ao-cart-open .ao-cart { transform:none; visibility:visible; transition:transform .22s ease; }
+    .ao-cart-head { position:sticky; top:0; z-index:2; background:var(--surface); padding:10px 12px; gap:6px; }
+    .ao-cart-head > span { flex:1 1 auto; min-width:0; line-height:1.25; }
+    .ao-cart-title small { display:block; margin:0; font-size:12px; }
+    .ao-back { display:inline-flex; align-items:center; gap:2px; padding:8px 10px; border:none; border-radius:8px; background:var(--surface2); color:var(--text); font-size:14px; font-weight:500; font-family:inherit; cursor:pointer; }
+    .ao-link-btn { padding:8px 10px; font-size:13.5px; }
+    .ao-cart-list { flex:1 0 auto; overflow:visible; padding:4px 14px; }
+    .ao-date-row { padding:10px 14px; }
+    .ao-date-row input { max-width:none; height:42px; font-size:16px; }
+    /* total / payment / change stay pinned at the bottom of the sheet while the list scrolls */
+    .ao-cart-foot { position:sticky; bottom:0; z-index:2; margin-top:auto; padding:12px 14px 12px; box-shadow:0 -6px 14px rgba(0,0,0,.06); }
+    .ao-sum { margin-bottom:10px; }
+    .ao-foot-field { margin-bottom:0; }
+    .ao-error { margin-top:8px; }
+    .ao-foot-field input, .ao-stepper input { font-size:16px; }
+    .ao-foot-field input { height:46px; }
+    .ao-exact { padding:0 16px; font-size:14px; }
+    .ao-stepper button { width:42px; height:40px; }
+    .ao-stepper input { width:56px; height:40px; }
+    .ao-remove { width:36px; height:36px; font-size:22px; }
+    .ao-line-ctl { padding-left:0; }
+  }
+  @media (min-width:600px) and (max-width:980px) { .ao-products { grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); } }
 </style>
 <div class="modal-backdrop" id="addOrderModal">
-  <div class="ao-prod-panel" id="aoProdPanel" role="listbox"></div>
   <div class="modal">
     <div class="modal-header">
       <h3>Add Order (Manual)</h3>
@@ -1782,58 +1883,67 @@ tbody tr:last-child td { border-bottom: none; }
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
       </button>
     </div>
-    <div class="modal-body">
-      <p class="ao-intro">Records an already-paid, picked-up sale. It is saved as <strong>Completed</strong> and the stock is deducted.</p>
 
-      <!-- ── ORDER ── -->
-      <div class="ao-section">Order details</div>
-      <div class="ao-grid">
-        <div class="field">
-          <label for="aoPayment">Payment method</label>
-          <select id="aoPayment" onchange="aoPaymentChanged()"><option value="cash">Cash</option><option value="app">App (online)</option></select>
+    <div class="ao-layout">
+      <!-- ── Product kiosk ── -->
+      <section class="ao-kiosk" aria-label="Products">
+        <div class="ao-searchbar">
+          <div class="ao-search">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input type="text" id="aoSearch" placeholder="Search products by name, generic name or code…" autocomplete="off" aria-label="Search products">
+            <button type="button" class="ao-search-clear" id="aoSearchClear" aria-label="Clear search">×</button>
+          </div>
+          <span class="ao-result-count" id="aoResultCount"></span>
         </div>
-        <div class="field"><label for="aoDate">Order date &amp; time</label><input type="datetime-local" id="aoDate"></div>
-      </div>
-      <div class="ao-upload" id="aoProofWrap" style="display:none;margin:-2px 0 4px;">
-        <label for="aoProof">Proof of payment * (image, max 5 MB)</label>
-        <input type="file" id="aoProof" accept="image/*" onchange="aoCheckFile(this)">
-      </div>
-
-      <div class="ao-divider"></div>
-
-      <div class="ao-section">Products</div>
-      <div id="aoRows"></div>
-      <button class="ao-add-btn" type="button" onclick="addOrderRow()">Add product</button>
-      <div class="ao-total"><span>Total</span><span id="aoTotal">₱0.00</span></div>
-
-      <!-- Cash only: money received from the customer (app payments are paid in full online) -->
-      <div id="aoCashWrap" style="margin-top:14px;">
-        <div class="field" style="margin-bottom:8px;">
-          <label for="aoPaymentAmount">Payment amount *</label>
-          <input type="number" id="aoPaymentAmount" min="0" step="0.01" placeholder="Enter amount received" oninput="aoUpdateChange()">
+        <div class="ao-products-wrap">
+          <div class="ao-products" id="aoProducts"></div>
         </div>
-        <div class="ao-total" style="border-top:none;margin-top:0;padding-top:0;font-weight:500;">
-          <span>Change</span><span id="aoChange">—</span>
+        <nav class="ao-pager" id="aoPager" aria-label="Product pages" style="display:none;"></nav>
+        <div class="ao-mbar">
+          <button type="button" class="ao-mbar-btn" id="aoMbarBtn" disabled>
+            <span>View order <span class="ao-mbar-count" id="aoMbarCount">· no items yet</span></span>
+            <span id="aoMbarTotal">₱0.00</span>
+          </button>
         </div>
-      </div>
+      </section>
 
-      <div class="ao-divider"></div>
-
-      <!-- ── CUSTOMER ── -->
-      <div class="ao-section">Customer information</div>
-      <div class="ao-grid">
-        <div class="field ao-suggest-host"><label for="aoFirst">First name</label><input type="text" id="aoFirst" maxlength="255" autocomplete="off" placeholder="Optional" role="combobox" aria-autocomplete="list" aria-controls="aoSuggest"><div class="ao-suggest" id="aoSuggest" role="listbox"></div></div>
-        <div class="field"><label for="aoLast">Last name</label><input type="text" id="aoLast" maxlength="255" autocomplete="off" placeholder="Optional"></div>
-        <div class="field"><label for="aoEmail">Email</label><input type="email" id="aoEmail" maxlength="255" autocomplete="off" placeholder="Optional"></div>
-        <div class="field"><label for="aoPhone">Contact number</label><input type="text" id="aoPhone" maxlength="20" autocomplete="off" placeholder="09171589782"><p class="ao-hint" id="aoPhoneNote">Leave blank to use the default number 09171589782.</p></div>
-        <div class="field full"><label for="aoAddress">Address</label><input type="text" id="aoAddress" maxlength="500" autocomplete="off" placeholder="Optional"></div>
-        <div class="field"><label for="aoPassword">Password</label><input type="password" id="aoPassword" maxlength="255" autocomplete="new-password" value="admin123"></div>
-        <div class="field"><label for="aoProfile">Profile picture <span style="font-weight:400;color:var(--muted);">(optional)</span></label><input type="file" id="aoProfile" accept="image/*" onchange="aoCheckFile(this)"><p class="ao-hint" id="aoProfileNote" style="display:none;">The registered profile picture is kept.</p></div>
-      </div>
-
-      <p id="aoError" class="ao-error"></p>
+      <!-- ── Current order ── -->
+      <aside class="ao-cart" aria-label="Current order">
+        <div class="ao-cart-head">
+          <button type="button" class="ao-back" id="aoBack" aria-label="Back to products">‹ Products</button>
+          <span class="ao-cart-title">Current order<small id="aoCartCount"></small></span>
+          <button type="button" class="ao-link-btn" id="aoClearCart">Clear all</button>
+        </div>
+        <div class="ao-cart-list" id="aoCartList"></div>
+        <div class="ao-date-row">
+          <label for="aoDate">Order date &amp; time</label>
+          <input type="datetime-local" id="aoDate">
+        </div>
+        <div class="ao-cart-foot">
+          <div class="ao-sum">
+            <div class="ao-sum-col">
+              <span class="ao-sum-label">Total <small>· Cash</small></span>
+              <strong class="ao-sum-total" id="aoTotal">₱0.00</strong>
+            </div>
+            <div class="ao-sum-col right">
+              <span class="ao-sum-label">Change</span>
+              <strong class="ao-sum-change" id="aoChange">—</strong>
+            </div>
+          </div>
+          <div class="ao-foot-field">
+            <label for="aoPaymentAmount">Payment amount received *</label>
+            <div class="ao-pay-wrap">
+              <input type="number" id="aoPaymentAmount" min="0" step="0.01" placeholder="0.00" inputmode="decimal" enterkeyhint="done">
+              <button type="button" class="ao-exact" id="aoExact">Exact</button>
+            </div>
+          </div>
+          <p id="aoError" class="ao-error"></p>
+        </div>
+      </aside>
     </div>
+
     <div class="modal-footer">
+      <span class="ao-foot-note">Saved as a <strong>Completed</strong> cash order under the default walk-in number, and the stock is deducted.</span>
       <button class="ao-btn" type="button" onclick="closeModal('addOrderModal')">Cancel</button>
       <button class="ao-btn primary" type="button" id="aoSubmit" onclick="submitAddOrder()">Add Order</button>
     </div>
@@ -1874,12 +1984,18 @@ tbody tr:last-child td { border-bottom: none; }
       </button>
     </div>
     <div class="modal-body" style="text-align:center;">
-      <img id="presZoomImage" src="" alt="Prescription" style="max-width:100%;border-radius:10px;border:1px solid var(--border);">
+      <img id="presZoomImage" src="" alt="Prescription" style="max-width:100%;max-height:calc(90vh - 180px);border-radius:10px;border:1px solid var(--border);">
     </div>
     <div class="modal-footer">
       <button class="btn-sm" onclick="closeModal('prescriptionZoomModal')" style="background:var(--surface,#f4f5f8);color:var(--text);border:1.5px solid var(--border,#e8eaf0);">Close</button>
     </div>
   </div>
+</div>
+
+<!-- ═══════════════ FULL-SIZE IMAGE VIEWER ═══════════════ -->
+<div class="modal-backdrop" id="imageViewer">
+  <button type="button" aria-label="Close">&times;</button>
+  <img id="imageViewerImg" src="" alt="">
 </div>
 
 <!-- ═══════════════ RECEIPT MODAL ═══════════════ -->
@@ -1934,7 +2050,7 @@ tbody tr:last-child td { border-bottom: none; }
       <div class="detail-proof" id="rProofSection" style="display:none;">
         <div class="detail-proof-label">Proof of Payment</div>
         <div class="detail-proof-img-wrap" id="rProofImgWrap">
-          <img id="rProofImage" src="" alt="Proof of payment">
+          <img id="rProofImage" src="" alt="Proof of payment" class="zoomable" tabindex="0" role="button" title="Click to view full image" onclick="openPrescriptionZoom(this.src, 'Proof of Payment')" onkeydown="if (event.key === 'Enter') this.click()">
         </div>
         <div class="detail-proof-note" id="rProofNote">Customer already paid via online app.</div>
       </div>
@@ -2148,6 +2264,7 @@ let ORDERS = [];
 const CSRF   = document.querySelector('meta[name="csrf-token"]').content;
 const ROUTES = {
   data: @json(route('admin.orders.data')),
+  signature: @json(route('admin.orders.signature')),
   base: @json(url('/admin/orders')),
   products: @json(route('admin.orders.products')),
   customers: @json(route('admin.orders.customers')),
@@ -2158,6 +2275,14 @@ const ROUTES = {
 // Orders sit in "For Pick Up" for 5 hours; the server auto-cancels them after
 // that with the reason "Order expired". Re-poll so the table catches it live.
 const ORDERS_POLL_MS = 60 * 1000;
+
+// Live updates: every few seconds ask the server for a tiny "signature" of
+// the orders table. A new order (or any change) alters it, and only then is
+// the full list reloaded, so a new order shows up without refreshing the page.
+const LIVE_POLL_MS = 4000;
+let lastSignature = null;     // signature of the data currently on screen
+let knownOrderIds = null;     // db ids already on screen (null until first load)
+let ordersLoading = false;    // one full reload at a time
 
 async function orderApi(method, path, body = null) {
   // FormData (file uploads) must NOT get a manual Content-Type — the browser
@@ -2176,18 +2301,49 @@ async function orderApi(method, path, body = null) {
 }
 
 async function loadOrders(silent = false) {
+  if (ordersLoading) return;
+  ordersLoading = true;
   try {
     const res = await fetch(ROUTES.data, { headers: { 'Accept': 'application/json' } });
     if (!res.ok) throw new Error('Failed to load orders.');
     const data = await res.json();
+
+    // Which pending orders are new since the last load? (skipped on the first load)
+    const incoming = knownOrderIds === null
+      ? []
+      : data.orders.filter(o => o.status === 'pending' && !knownOrderIds.has(o.dbId));
+    knownOrderIds = new Set(data.orders.map(o => o.dbId));
+    lastSignature = data.signature ?? lastSignature;
+
     ORDERS = data.orders;
     renderTable(currentFilter);
+
+    if (incoming.length === 1) {
+      showToast('New order received: ' + incoming[0].id);
+    } else if (incoming.length > 1) {
+      showToast(incoming.length + ' new orders received.');
+    }
     if (data.expired_count > 0) {
       showToast(data.expired_count + ' order' + (data.expired_count > 1 ? 's' : '') + ' expired and cancelled.');
     }
   } catch (e) {
     if (!silent) showToast(e.message);
+  } finally {
+    ordersLoading = false;
   }
+}
+
+/* Cheap change detector: reload the table only when the server says it changed. */
+async function checkForNewOrders() {
+  if (document.hidden || ordersLoading) return;
+  try {
+    const res = await fetch(ROUTES.signature, { headers: { 'Accept': 'application/json' } });
+    if (!res.ok) return;
+    const { signature } = await res.json();
+    if (lastSignature !== null && signature !== lastSignature) {
+      await loadOrders(true);
+    }
+  } catch (e) { /* offline / transient: try again on the next tick */ }
 }
 
 /* helpers */
@@ -2197,7 +2353,13 @@ function orderTotal(order) {
 function esc(v) { return String(v ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 function fmt(n) { return '₱' + n.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
 function paymentLabel(order) { return order.payment === 'online' ? 'App' : 'Cash'; }
-function paymentPill(order)  { return `<span class="pill ${order.payment === 'online' ? 'blue' : 'ok'}">${paymentLabel(order)}</span>`; }
+function paymentPill(order)  {
+  // App orders show a "Proof" tag once the customer has uploaded proof of payment
+  // (customers can now do this right after placing the order, while still pending).
+  const proofTag = order.payment === 'online' && order.proofImage && ['pending', 'confirmed'].includes(order.status)
+    ? '' : '';
+  return `<span class="pill ${order.payment === 'online' ? 'blue' : 'ok'}">${paymentLabel(order)}${proofTag}</span>`;
+}
 // Online-app orders can't be reserved until the customer has uploaded proof of payment
 function canReserve(order) { return order.payment !== 'online' || !!order.proofImage; }
 function genRef() { return Math.random().toString(36).slice(2,10).toUpperCase(); }
@@ -2207,7 +2369,6 @@ function initials(name) {
 
 /* ─── Current filter & pending action ─── */
 let currentFilter = 'pending';
-let pendingApproveId = null;
 let detailOrderId = null;
 let currentReceiptId = null;
 
@@ -2274,8 +2435,7 @@ function renderTable(filter) {
       <td class="col-action">
         <div class="action-cell">
           ${isCompleted
-            ? `<button class="btn-detail" onclick="deleteCurrentReceiptOrder('${order.id}')">Delete</button> 
-               <button class="btn-view" onclick="openReceipt('${order.id}')">Receipt</button>`
+            ? `<button class="btn-view" onclick="openReceipt('${order.id}')">View Receipt</button>`
             : isCancelled
               ? `<div style="display:flex;align-items:center;gap:6px;flex-wrap:nowrap;"><button class="btn-view" onclick="openDetail('${order.id}')">Details</button>${order.paidOnline
                     ? (order.refunded
@@ -2283,21 +2443,30 @@ function renderTable(filter) {
                         : `<button class="btn-refund" onclick="openRefundModal('${order.id}')">Refund</button>`)
                     : ''}</div>`
               : isPending
-                ? `<button class="btn-detail" onclick="rejectOrder('${order.id}')">Reject</button>
-                   <button class="btn-view" onclick="openDetail('${order.id}')">Details</button>
-                   <button class="btn-approve" onclick="openConfirm('${order.id}', 'confirm')">Approve</button>`
+                ? `<button class="btn-detail" onclick="openCancelModal('${order.id}')">Reject</button>
+                   <button class="btn-approve" onclick="openDetail('${order.id}')">Approve</button>`
                 : isConfirmed
-                  ? `<button class="btn-view" onclick="openDetail('${order.id}')">Details</button>
-                     <button class="btn-detail" onclick="openCancelModal('${order.id}')">Cancel</button>
-                     <button class="btn-approve" onclick="openConfirm('${order.id}', 'reserve')" ${canReserve(order) ? '' : 'disabled title="Waiting for the customer to upload proof of payment"'}>Reserve</button>`
+                  ? `<button class="btn-detail" onclick="openCancelModal('${order.id}')">Cancel</button>
+                     <button class="btn-approve" onclick="openDetail('${order.id}')">Place Order</button>`
                   : isApproved
                     ? `<button class="btn-detail" onclick="openCancelModal('${order.id}')">Cancel</button>
-                       <button class="btn-view" onclick="openReceipt('${order.id}')">Receipt</button>`
+                       <button class="btn-approve" onclick="openReceipt('${order.id}')">Picked Up</button>`
                     : ''
           }
         </div>
       </td>
     `;
+    // Pending and confirmed rows open Order Details when clicked anywhere except a button
+    if (isPending || isConfirmed) {
+      tr.classList.add('row-clickable');
+      tr.tabIndex = 0;
+      tr.addEventListener('click', e => {
+        if (!e.target.closest('button')) openDetail(order.id);
+      });
+      tr.addEventListener('keydown', e => {
+        if (e.key === 'Enter' && e.target === tr) openDetail(order.id);
+      });
+    }
     body.appendChild(tr);
   });
 
@@ -2395,12 +2564,13 @@ function openDetail(id) {
       ? (order.refunded ? 'Customer already paid via online app — refund has been processed.' : 'Customer already paid via online app — refund pending.')
       : order.status === 'confirmed'
         ? 'Customer already paid via online app — ready to reserve.'
-        : 'Customer already paid via online app — awaiting approval.';
+        : 'Customer already paid via online app — proof uploaded, awaiting your approval.';
   } else if (order.payment === 'online') {
     proofImgWrap.style.display = 'none';
     proofSection.style.display = '';
-    proofNote.textContent = 'No proof of payment uploaded yet.' + (order.status === 'confirmed' ? ' The order can be reserved once the customer uploads it.' : '');
-    if (order.status === 'pending' || order.status === 'confirmed') uploadWrap.style.display = '';
+    proofNote.textContent = 'No proof of payment uploaded yet.' + (order.status === 'confirmed' ? ' The order can be reserved once the customer uploads it.' : ' The customer can upload it from My Orders; you can still approve the order meanwhile.');
+    // The stand-in uploader is only for confirmed orders; pending customers upload their own proof.
+    if (order.status === 'confirmed') uploadWrap.style.display = '';
   } else {
     proofSection.style.display = 'none';
   }
@@ -2414,7 +2584,7 @@ function openDetail(id) {
   }
 
   // prescriptions — only shown when at least one item in the order requires one
-  const rxItems = order.items.filter(i => i.requiresPrescription);
+  const rxItems = order.isWalkIn ? [] : order.items.filter(i => i.requiresPrescription);
   const prescriptionSection = document.getElementById('dPrescriptionSection');
   if (rxItems.length > 0) {
     document.getElementById('dPrescriptionCount').textContent = rxItems.length;
@@ -2431,7 +2601,7 @@ function openDetail(id) {
     approveBtnLabel.textContent = 'Approve Order';
   } else if (order.status === 'confirmed') {
     approveBtn.style.display = '';
-    approveBtnLabel.textContent = 'Reserve Order';
+    approveBtnLabel.textContent = 'Place Order';
   } else {
     approveBtn.style.display = 'none';
   }
@@ -2471,6 +2641,7 @@ function openPrescriptions(orderId = detailOrderId) {
 
 function openPrescriptionZoom(src, name) {
   document.getElementById('presZoomImage').src = src;
+  document.getElementById('presZoomImage').alt = name;
   document.getElementById('presZoomLabel').textContent = name;
   openModal('prescriptionZoomModal');
 }
@@ -2493,19 +2664,17 @@ function handleProofUpload(event) {
 function approveFromDetail() {
   const order = ORDERS.find(o => o.id === detailOrderId);
   if (!order) return;
-  if (order.status === 'confirmed' && !canReserve(order)) return;
-  const type = order.status === 'confirmed' ? 'reserve' : 'confirm';
+  const isReserve = order.status === 'confirmed';
+  if (isReserve && !canReserve(order)) return;
   closeModal('detailModal');
-  setTimeout(() => openConfirm(detailOrderId, type), 200);
+  approveOrder(order, isReserve);
 }
 
-async function rejectOrder(id) {
-  const order = ORDERS.find(o => o.id === id);
-  if (!order) return;
+async function approveOrder(order, isReserve) {
   try {
-    await orderApi('PUT', `/${order.dbId}/cancel`, { reason: 'Rejected by pharmacy' });
+    await orderApi('PUT', `/${order.dbId}/${isReserve ? 'ready' : 'confirm'}`);
     await loadOrders(true);
-    showToast('Order ' + id + ' has been rejected.');
+    showToast('Order ' + order.id + (isReserve ? ' reserved — now for pick up!' : ' confirmed!'));
   } catch (e) { showToast(e.message); }
 }
 
@@ -2647,52 +2816,6 @@ async function confirmRefund() {
   }
 }
 
-/* ─── Confirm modal ─── */
-let pendingActionType = null; // 'confirm' (pending → confirmed) or 'reserve' (confirmed → for pick up)
-
-function openConfirm(id, type) {
-  const guard = ORDERS.find(o => o.id === id);
-  if (type === 'reserve' && guard && !canReserve(guard)) return;
-  pendingApproveId = id;
-  pendingActionType = type;
-  const order = ORDERS.find(o => o.id === id);
-  const headerEl = document.getElementById('confirmModalHeader');
-  const titleEl  = document.getElementById('confirmTitle');
-  const subEl    = document.getElementById('confirmSub');
-  const btnEl    = document.getElementById('confirmApproveBtn');
-
-  if (type === 'reserve') {
-    headerEl.textContent = 'Confirm Reservation';
-    titleEl.textContent  = `Reserve Order ${id}?`;
-    subEl.textContent    = `This will generate a receipt for ${order.customer} and send a payment link.`;
-    btnEl.textContent    = 'Reserve & Generate Receipt';
-  } else {
-    headerEl.textContent = 'Confirm Approval';
-    titleEl.textContent  = `Approve Order ${id}?`;
-    subEl.textContent    = `This will confirm the order for ${order.customer} and prepare it for reservation.`;
-    btnEl.textContent    = 'Approve';
-  }
-  openModal('confirmModal');
-}
-
-async function doApprove() {
-  const order = ORDERS.find(o => o.id === pendingApproveId);
-  if (!order) return;
-  const isReserve = pendingActionType === 'reserve';
-  closeModal('confirmModal');
-
-  try {
-    await orderApi('PUT', `/${order.dbId}/${isReserve ? 'ready' : 'confirm'}`);
-    await loadOrders(true);
-    if (isReserve) {
-      showToast('Order ' + order.id + ' reserved — now for pick up!');
-      setTimeout(() => openReceipt(order.id), 400);
-    } else {
-      showToast('Order ' + order.id + ' confirmed!');
-    }
-  } catch (e) { showToast(e.message); }
-}
-
 /* ─── Receipt modal ─── */
 function updateReceiptFooter(order) {
   const footer = document.getElementById('receiptFooterActions');
@@ -2700,7 +2823,6 @@ function updateReceiptFooter(order) {
 
   if (order.status === 'completed') {
     footer.innerHTML = `
-      <button class="btn-sm" onclick="deleteCurrentReceiptOrder()" style="background:#fff1f2;color:#e11d48;border:1.5px solid #fecdd3;">Delete</button>
       <button class="btn-sm" onclick="printReceipt()" style="background:var(--surface,#f4f5f8);color:var(--text);border:1.5px solid var(--border,#e8eaf0);">Print Receipt</button>
       `;
   } else {
@@ -2740,7 +2862,7 @@ function openReceipt(id) {
   document.getElementById('rTotal').textContent = fmt(orderTotal(order));
 
   // prescriptions — only shown when at least one item in the order requires one
-  const rxItems = order.items.filter(i => i.requiresPrescription);
+  const rxItems = order.isWalkIn ? [] : order.items.filter(i => i.requiresPrescription);
   const rPrescriptionSection = document.getElementById('rPrescriptionSection');
   if (rxItems.length > 0) {
     document.getElementById('rPrescriptionCount').textContent = rxItems.length;
@@ -2881,427 +3003,323 @@ function printReceipt() {
   window.print();
 }
 
-/* ─── Add Order (manual, completed) ─── */
+/* ─── Add Order (manual, completed) — kiosk style ───
+   Every manual order is a cash sale recorded under the default walk-in
+   account; the server handles that (AdminOrdersController@store), so the
+   modal only collects the products, the date and the cash received.
+   Left: searchable grid of product cards. Right: the current order.
+   AO_CART maps product id → { qty }. Prescriptions are not uploaded here:
+   it is a walk-in sale, so the admin checks the customer's paper prescription in person. */
 let AO_PRODUCTS = [];
+const AO_CART = new Map();
 let aoSubmitting = false;
-const AO_MAX_BYTES = 5 * 1024 * 1024; // keep in sync with AdminOrdersController@store
+let aoTotalValue = 0;
 
-/* ─── Add Order: registered-customer suggestions (by first name) ───
-   Picking a suggestion fills + locks every customer field except First name.
-   Editing / clearing First name releases the lock and empties those fields.
-   The password is hashed server-side, so a masked value is shown and it is
-   never sent; the order is attached to the existing user via customer[id]. */
-const AO_LOCKABLE = ['aoLast', 'aoEmail', 'aoPhone', 'aoAddress', 'aoPassword', 'aoProfile'];
-let aoSelectedCustomer = null;
-let aoSuggestList = [];
-let aoSuggestActive = -1;
-let aoSuggestTimer = null;
-let aoSuggestCtrl = null;
+/* Phone/tablet: the order is a sheet that slides over the product grid. */
+function aoOpenCart()  { document.querySelector('#addOrderModal .modal').classList.add('ao-cart-open'); }
+function aoCloseCart() { document.querySelector('#addOrderModal .modal').classList.remove('ao-cart-open'); }
 
-/* ─── Add Order: phone number is the customer key ───
-   Blank phone → the default walk-in number below. If the number already
-   belongs to a registered account, the order is attached to that account and
-   NOTHING typed in the other customer fields is saved. */
-const AO_DEFAULT_PHONE = '09171589782';
-const AO_PHONE_HINT    = 'Leave blank to use the default number ' + AO_DEFAULT_PHONE + '.';
-let aoPhoneTimer = null;
-let aoPhoneCtrl  = null;
+function aoProduct(id) { return AO_PRODUCTS.find(p => p.id === Number(id)); }
 
-/* Same rule as registration: strip spaces/dashes/dots/brackets, keep digits and a leading "+". */
-function aoNormalizePhone(raw) {
-  raw = (raw || '').trim();
-  return (raw.startsWith('+') ? '+' : '') + raw.replace(/\D+/g, '');
-}
-
-/* Returns the registered account for a phone number, or null. Throws on a failed request. */
-async function aoLookupPhone(phone, signal) {
-  const res = await fetch(ROUTES.byPhone + '?phone=' + encodeURIComponent(phone), {
-    headers: { 'Accept': 'application/json' }, signal,
+/* Every typed word must appear in the name, generic name or code. */
+function aoMatches(q) {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return AO_PRODUCTS;
+  return AO_PRODUCTS.filter(p => {
+    const hay = (p.name + ' ' + (p.generic || '') + ' ' + (p.code || '')).toLowerCase();
+    return words.every(w => hay.includes(w));
   });
-  if (!res.ok) throw new Error('Could not check the contact number. Please try again.');
-  const data = await res.json();
-  return data.found ? data : null;
 }
 
-function aoSetPhoneNote(text, isError = false) {
-  const el = document.getElementById('aoPhoneNote');
-  el.textContent = text;
-  el.style.color = isError ? 'var(--red)' : '';
+function aoInitial(name) { return (name || '?').trim().charAt(0).toUpperCase(); }
+
+/* ── Product grid ── */
+const AO_PER_PAGE = 50;     // products shown per page
+let aoPage = 1;
+
+/* Page buttons: at most 5 numbers, no "…". Shows 1–5 until the current page
+   reaches 5, then the window slides so the current page sits in the middle
+   (5 → 3 4 5 6 7), and stops at the last pages (… 16 17 18 19 20). */
+const AO_PAGE_BUTTONS = 5;
+function aoRenderPager(total) {
+  const box   = document.getElementById('aoPager');
+  const pages = Math.ceil(total / AO_PER_PAGE);
+  if (pages <= 1) { box.style.display = 'none'; box.innerHTML = ''; return; }
+
+  const count = Math.min(AO_PAGE_BUTTONS, pages);
+  let start = aoPage >= AO_PAGE_BUTTONS ? aoPage - Math.floor(AO_PAGE_BUTTONS / 2) : 1;
+  start = Math.max(1, Math.min(start, pages - count + 1));
+
+  let nums = '';
+  for (let n = start; n < start + count; n++) {
+    nums += `<button type="button" class="ao-pg${n === aoPage ? ' active' : ''}" data-page="${n}" ${n === aoPage ? 'aria-current="page"' : ''}>${n}</button>`;
+  }
+  box.style.display = '';
+  box.innerHTML =
+    `<button type="button" class="ao-pg" data-page="${aoPage - 1}" ${aoPage === 1 ? 'disabled' : ''} aria-label="Previous page">‹</button>`
+    + nums
+    + `<button type="button" class="ao-pg" data-page="${aoPage + 1}" ${aoPage === pages ? 'disabled' : ''} aria-label="Next page">›</button>`;
 }
 
-function aoResetPhoneNote() {
-  clearTimeout(aoPhoneTimer);
-  if (aoPhoneCtrl) aoPhoneCtrl.abort();
-  aoSetPhoneNote(AO_PHONE_HINT);
+/* resetPage = true when the search text changed (go back to page 1). */
+function aoRenderProducts(resetPage = true) {
+  if (resetPage !== false) aoPage = 1;
+  const grid  = document.getElementById('aoProducts');
+  const q     = document.getElementById('aoSearch').value.trim();
+  const list  = aoMatches(q);
+  document.getElementById('aoSearchClear').style.display = q ? 'block' : 'none';
+
+  const pages = Math.max(1, Math.ceil(list.length / AO_PER_PAGE));
+  if (aoPage > pages) aoPage = pages;
+  const from = (aoPage - 1) * AO_PER_PAGE;
+  const pageList = list.slice(from, from + AO_PER_PAGE);
+
+  document.getElementById('aoResultCount').textContent = !AO_PRODUCTS.length ? ''
+    : list.length
+      ? `${from + 1}–${from + pageList.length} of ${list.length}${list.length !== AO_PRODUCTS.length ? ' matches' : ' products'}`
+      : '0 products';
+  aoRenderPager(list.length);
+
+  if (!AO_PRODUCTS.length) {
+    grid.innerHTML = '<div class="ao-state">No products with available stock.</div>';
+    return;
+  }
+  if (!list.length) {
+    grid.innerHTML = '<div class="ao-state">No products match “' + esc(q) + '”.</div>';
+    return;
+  }
+
+  grid.innerHTML = pageList.map(p => `
+    <button type="button" class="ao-card" data-id="${p.id}" title="${esc(p.name)}">
+      <span class="ao-card-img">
+        <span class="ao-card-ph">${esc(aoInitial(p.name))}</span>
+        ${p.image ? `<img src="${esc(p.image)}" alt="" loading="lazy" onerror="this.remove()">` : ''}
+        ${p.requiresPrescription ? '<span class="ao-card-rx">Rx</span>' : ''}
+        <span class="ao-card-inc"></span>
+      </span>
+      <span class="ao-card-body">
+        <span class="ao-card-name">${esc(p.name)}</span>
+        <span class="ao-card-sub">${esc(p.generic || p.code || '')}</span>
+        <span class="ao-card-row">
+          <span class="ao-card-price">${fmt(p.price)}</span>
+          <span class="ao-card-stock">${p.stock} in stock</span>
+        </span>
+      </span>
+    </button>`).join('');
+  aoSyncCards();
 }
 
-function aoPhoneNoteFor(acct) {
-  if (!acct) return ['A new account will be created with this number.', false];
-  if (!acct.usable) return ['This number belongs to a deactivated account. Use a different number.', true];
-  return ['Registered account: ' + (acct.full_name || 'Customer') + '. The order will be recorded under it; the details typed here will not be saved.', false];
-}
-
-async function aoCheckPhoneLive() {
-  const phone = aoNormalizePhone(document.getElementById('aoPhone').value) || AO_DEFAULT_PHONE;
-  if (aoPhoneCtrl) aoPhoneCtrl.abort();
-  aoPhoneCtrl = new AbortController();
-  try {
-    const acct = await aoLookupPhone(phone, aoPhoneCtrl.signal);
-    aoSetPhoneNote(...aoPhoneNoteFor(acct));
-  } catch (e) { if (e.name !== 'AbortError') aoSetPhoneNote(AO_PHONE_HINT); }
-}
-
-(function aoInitPhone() {
-  document.getElementById('aoPhone').addEventListener('input', () => {
-    if (aoSelectedCustomer) return;                       // locked to a picked customer
-    clearTimeout(aoPhoneTimer);
-    if (!document.getElementById('aoPhone').value.trim()) { aoResetPhoneNote(); return; }
-    aoPhoneTimer = setTimeout(aoCheckPhoneLive, 350);
+/* Mark the cards that are in the order and show their quantity. */
+function aoSyncCards() {
+  document.querySelectorAll('#aoProducts .ao-card').forEach(card => {
+    const line = AO_CART.get(Number(card.dataset.id));
+    card.classList.toggle('in-cart', !!line);
+    card.querySelector('.ao-card-inc').textContent = line ? '×' + line.qty : '';
   });
-})();
-
-function aoHideSuggest() {
-  const box = document.getElementById('aoSuggest');
-  box.style.display = 'none'; box.innerHTML = '';
-  aoSuggestList = []; aoSuggestActive = -1;
 }
 
-function aoSetLocked(locked) {
-  AO_LOCKABLE.forEach(id => {
-    const el = document.getElementById(id);
-    el.disabled = locked;
-    el.classList.toggle('ao-locked', locked);
-  });
-  document.getElementById('aoProfileNote').style.display = locked ? '' : 'none';
-}
-
-/* Back to a normal "new customer" form (First name is left as typed). */
-function aoResetCustomerLock() {
-  clearTimeout(aoSuggestTimer);
-  if (aoSuggestCtrl) aoSuggestCtrl.abort();
-  aoSelectedCustomer = null;
-  aoSetLocked(false);
-  aoHideSuggest();
-  ['aoLast', 'aoEmail', 'aoPhone', 'aoAddress'].forEach(id => document.getElementById(id).value = '');
-  document.getElementById('aoPassword').value = 'admin123';
-  document.getElementById('aoProfile').value = '';
-  aoResetPhoneNote();
-}
-
-function aoSelectCustomer(c) {
-  aoSelectedCustomer = c;
-  document.getElementById('aoFirst').value    = c.first_name || '';
-  document.getElementById('aoLast').value     = c.last_name || '';
-  document.getElementById('aoEmail').value    = c.email || '';
-  document.getElementById('aoPhone').value    = c.contact_number || '';
-  document.getElementById('aoAddress').value  = c.address || '';
-  document.getElementById('aoPassword').value = '••••••••';   // masked; the real hash is never exposed
-  document.getElementById('aoProfile').value  = '';
-  aoSetLocked(true);
-  aoHideSuggest();
-}
-
-function aoRenderSuggest(list) {
-  const box = document.getElementById('aoSuggest');
-  aoSuggestList = list; aoSuggestActive = -1;
-  if (!list.length) { aoHideSuggest(); return; }
-  box.innerHTML = list.map((c, i) => `
-    <div class="ao-suggest-item" role="option" data-i="${i}">
-      <span>${esc(c.full_name)}</span>
-      <span class="ao-suggest-phone">${esc(c.contact_number || 'No phone')}</span>
-    </div>`).join('');
-  box.style.display = 'block';
-}
-
-async function aoFetchSuggest(q) {
-  if (aoSuggestCtrl) aoSuggestCtrl.abort();
-  aoSuggestCtrl = new AbortController();
-  try {
-    const res = await fetch(ROUTES.customers + '?q=' + encodeURIComponent(q), {
-      headers: { 'Accept': 'application/json' }, signal: aoSuggestCtrl.signal,
-    });
-    if (!res.ok) return;
-    const list = (await res.json()).customers || [];
-    // Ignore stale answers (typed on, cleared, or already picked).
-    if (aoSelectedCustomer || document.getElementById('aoFirst').value.trim() !== q) return;
-    aoRenderSuggest(list);
-  } catch (e) { /* aborted or offline: no suggestions */ }
-}
-
-(function aoInitSuggest() {
-  const first = document.getElementById('aoFirst');
-  const box   = document.getElementById('aoSuggest');
-
-  first.addEventListener('input', () => {
-    // Any edit of First name releases a previously selected customer.
-    if (aoSelectedCustomer) aoResetCustomerLock();
-    clearTimeout(aoSuggestTimer);
-    const q = first.value.trim();
-    if (!q) { aoResetCustomerLock(); return; }
-    aoSuggestTimer = setTimeout(() => aoFetchSuggest(q), 200);
-  });
-
-  first.addEventListener('keydown', e => {
-    if (box.style.display !== 'block') return;
-    const items = box.querySelectorAll('.ao-suggest-item');
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      e.preventDefault();
-      aoSuggestActive = (aoSuggestActive + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
-      items.forEach((el, i) => el.classList.toggle('active', i === aoSuggestActive));
-    } else if (e.key === 'Enter' && aoSuggestActive >= 0) {
-      e.preventDefault();
-      aoSelectCustomer(aoSuggestList[aoSuggestActive]);
-    } else if (e.key === 'Escape') {
-      aoHideSuggest();
-    }
-  });
-
-  first.addEventListener('blur', aoHideSuggest);
-
-  // mousedown (not click) fires before blur, so the pick isn't lost.
-  box.addEventListener('mousedown', e => {
-    e.preventDefault();
-    const item = e.target.closest('.ao-suggest-item');
-    if (item) aoSelectCustomer(aoSuggestList[Number(item.dataset.i)]);
-  });
-})();
-
-async function openAddOrderModal() {
-  aoResetCustomerLock();
-  ['aoFirst','aoLast','aoEmail','aoPhone','aoAddress'].forEach(id => document.getElementById(id).value = '');
-  document.getElementById('aoPassword').value = 'admin123';
-  document.getElementById('aoProfile').value = '';
-  document.getElementById('aoProof').value = '';
-  document.getElementById('aoPaymentAmount').value = '';
-  document.getElementById('aoPayment').value = 'cash';
-  aoPaymentChanged();
-  const now = new Date(); now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
-  const nowLocal = now.toISOString().slice(0, 16);
-  const dt = document.getElementById('aoDate');
-  dt.value = nowLocal; dt.max = nowLocal;
-  aoProdHide();
-  document.getElementById('aoRows').innerHTML = '';
+/* ── Current order ── */
+function aoAdd(id) {
+  const p = aoProduct(id);
+  if (!p) return;
   document.getElementById('aoError').style.display = 'none';
-  aoSubmitting = false; setAoBusy(false);
-  openModal('addOrderModal');
-
-  try {
-    const res = await fetch(ROUTES.products, { headers: { 'Accept': 'application/json' } });
-    if (!res.ok) throw new Error('Failed to load products.');
-    AO_PRODUCTS = (await res.json()).products;
-  } catch (e) { AO_PRODUCTS = []; showAoError(e.message); }
-  addOrderRow();
+  const line = AO_CART.get(p.id);
+  if (line) {
+    if (line.qty >= p.stock) { showAoError(`Only ${p.stock} of "${p.name}" in stock.`); return; }
+    line.qty++;
+  } else {
+    AO_CART.set(p.id, { qty: 1 });
+  }
+  aoRenderCart();
+  if (!line) { const l = document.getElementById('aoCartList'); l.scrollTop = l.scrollHeight; }
 }
 
-/* Proof of payment only appears for app payments. */
-function aoPaymentChanged() {
-  const isApp = document.getElementById('aoPayment').value === 'app';
-  document.getElementById('aoProofWrap').style.display = isApp ? '' : 'none';
-  if (!isApp) document.getElementById('aoProof').value = '';
-  // Payment amount / change only apply to cash sales
-  document.getElementById('aoCashWrap').style.display = isApp ? 'none' : '';
-  if (isApp) document.getElementById('aoPaymentAmount').value = '';
+function aoRenderCart() {
+  const box = document.getElementById('aoCartList');
+  if (!AO_CART.size) {
+    box.innerHTML = '<div class="ao-empty">No products yet.<br>Tap a product on the left to add it.</div>';
+  } else {
+    box.innerHTML = [...AO_CART.entries()].map(([id, line]) => {
+      const p = aoProduct(id);
+      if (!p) return '';
+      return `
+      <div class="ao-line" data-id="${p.id}">
+        <div class="ao-line-top">
+          <span class="ao-thumb">${esc(aoInitial(p.name))}${p.image ? `<img src="${esc(p.image)}" alt="" onerror="this.remove()">` : ''}</span>
+          <div class="ao-line-info">
+            <div class="ao-line-name">${esc(p.name)}</div>
+            <div class="ao-line-each">${fmt(p.price)} each · ${p.stock} in stock</div>
+          </div>
+          <button type="button" class="ao-remove" data-act="rm" title="Remove" aria-label="Remove ${esc(p.name)}">×</button>
+        </div>
+        <div class="ao-line-ctl">
+          <div class="ao-stepper">
+            <button type="button" data-act="dec" aria-label="Decrease quantity">−</button>
+            <input type="number" class="ao-qty" min="1" max="${p.stock}" step="1" value="${line.qty}" aria-label="Quantity">
+            <button type="button" data-act="inc" aria-label="Increase quantity">+</button>
+          </div>
+          <span class="ao-line-total" data-line="${p.id}">${fmt(p.price * line.qty)}</span>
+        </div>
+      </div>`;
+    }).join('');
+  }
+  aoUpdateTotals();
+  aoSyncCards();
+}
+
+/* Update totals / line totals without rebuilding the list (keeps typing focus). */
+function aoUpdateTotals() {
+  let total = 0, units = 0;
+  AO_CART.forEach((line, id) => {
+    const p = aoProduct(id);
+    if (!p) return;
+    const sub = p.price * (line.qty || 0);
+    total += sub; units += line.qty || 0;
+    const el = document.querySelector(`#aoCartList [data-line="${id}"]`);
+    if (el) el.textContent = fmt(sub);
+  });
+  aoTotalValue = total;
+  document.getElementById('aoTotal').textContent = fmt(total);
+  document.getElementById('aoCartCount').textContent = AO_CART.size ? `${AO_CART.size} item${AO_CART.size > 1 ? 's' : ''} · ${units} unit${units > 1 ? 's' : ''}` : '';
+  document.getElementById('aoClearCart').style.visibility = AO_CART.size ? 'visible' : 'hidden';
+  // Mobile bottom bar
+  const mbar = document.getElementById('aoMbarBtn');
+  mbar.disabled = !AO_CART.size;
+  document.getElementById('aoMbarCount').textContent = AO_CART.size ? `· ${units} unit${units > 1 ? 's' : ''}` : '· no items yet';
+  document.getElementById('aoMbarTotal').textContent = fmt(total);
+  if (!AO_CART.size) aoCloseCart();
   aoUpdateChange();
 }
 
-/* Live change = payment amount − total (cash only) */
-let aoTotalValue = 0;
+/* Live change = payment amount − total */
 function aoUpdateChange() {
-  const el = document.getElementById('aoChange');
+  const el   = document.getElementById('aoChange');
   const paid = parseFloat(document.getElementById('aoPaymentAmount').value);
   if (Number.isNaN(paid) || paid < 0) { el.textContent = '—'; return; }
   const change = Math.round((paid - aoTotalValue) * 100) / 100;
   el.textContent = change >= 0 ? fmt(change) : 'Short by ' + fmt(-change);
 }
 
-/* Reject non-images / oversize files as soon as they are picked. */
-function aoCheckFile(input) {
-  const f = input.files && input.files[0];
-  if (!f) return;
-  if (!f.type.startsWith('image/')) { input.value = ''; showAoError('Please choose an image file.'); return; }
-  if (f.size > AO_MAX_BYTES)        { input.value = ''; showAoError('Image is too large (max 5 MB).'); return; }
-  document.getElementById('aoError').style.display = 'none';
-}
-
-/* ─── Product combobox: type to search, pick from suggestions ───
-   Each row has a text input (.ao-prod-input) and a hidden input (.ao-pid)
-   holding the chosen product id. One shared panel (#aoProdPanel) is
-   positioned under whichever input is active. */
-let aoProdInput = null;     // text input the panel is currently attached to
-let aoProdList = [];        // products currently listed in the panel
-let aoProdActive = -1;
-
-function aoProdMatches(q) {
-  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-  return AO_PRODUCTS.filter(p => {
-    const hay = (p.name + ' ' + (p.code || '')).toLowerCase();
-    return words.every(w => hay.includes(w));
-  });
-}
-
-function aoProdTakenIds(exceptInput) {
-  const ids = new Set();
-  document.querySelectorAll('#aoRows .ao-item').forEach(item => {
-    const inp = item.querySelector('.ao-prod-input');
-    const id = item.querySelector('.ao-pid').value;
-    if (id && inp !== exceptInput) ids.add(id);
-  });
-  return ids;
-}
-
-function aoProdHide() {
-  const panel = document.getElementById('aoProdPanel');
-  panel.style.display = 'none'; panel.innerHTML = '';
-  aoProdList = []; aoProdActive = -1; aoProdInput = null;
-}
-
-function aoProdPosition() {
-  if (!aoProdInput) return;
-  const panel = document.getElementById('aoProdPanel');
-  const r = aoProdInput.getBoundingClientRect();
-  const below = window.innerHeight - r.bottom;
-  panel.style.left = r.left + 'px';
-  panel.style.width = r.width + 'px';
-  if (below < 180 && r.top > below) {            // not enough room below: open upwards
-    panel.style.maxHeight = Math.min(260, r.top - 12) + 'px';
-    panel.style.top = ''; panel.style.bottom = (window.innerHeight - r.top + 4) + 'px';
-  } else {
-    panel.style.maxHeight = Math.min(260, below - 12) + 'px';
-    panel.style.bottom = ''; panel.style.top = (r.bottom + 4) + 'px';
-  }
-}
-
-function aoProdRender(input) {
-  const panel = document.getElementById('aoProdPanel');
-  aoProdInput = input;
-  const taken = aoProdTakenIds(input);
-  aoProdList = aoProdMatches(input.value.trim()).slice(0, 50);
-  aoProdActive = -1;
-  if (!AO_PRODUCTS.length) {
-    panel.innerHTML = '<div class="ao-prod-empty">No products available.</div>';
-  } else if (!aoProdList.length) {
-    panel.innerHTML = '<div class="ao-prod-empty">No products match “' + esc(input.value.trim()) + '”.</div>';
-  } else {
-    panel.innerHTML = aoProdList.map((p, i) => {
-      const out = p.stock <= 0, dup = taken.has(String(p.id));
-      const note = out ? 'out of stock' : dup ? 'already added' : p.stock + ' in stock';
-      return `<div class="ao-prod-item${out || dup ? ' disabled' : ''}" role="option" data-i="${i}">`
-        + `<div class="ao-prod-name">${esc(p.name)}${p.code ? ' <span style="font-weight:400;color:var(--muted)">(' + esc(p.code) + ')</span>' : ''}</div>`
-        + `<div class="ao-prod-meta">${fmt(p.price)} · ${note}${p.requiresPrescription ? ' · Rx' : ''}</div></div>`;
-    }).join('');
-  }
-  panel.style.display = 'block';
-  aoProdPosition();
-}
-
-function aoProdPick(p) {
-  const input = aoProdInput;
-  if (!input || !p || p.stock <= 0) return;
-  if (aoProdTakenIds(input).has(String(p.id))) return;
-  const item = input.closest('.ao-item');
-  input.value = p.name + (p.code ? ' (' + p.code + ')' : '');
-  item.querySelector('.ao-pid').value = p.id;
-  aoProdHide();
-  aoRowChanged(item);
-}
-
-function aoProdBind(input) {
-  const item = input.closest('.ao-item');
-  const pid  = item.querySelector('.ao-pid');
-
-  input.addEventListener('focus', () => { input.select(); aoProdRender(input); });
-  input.addEventListener('input', () => {
-    if (pid.value) { pid.value = ''; aoRowChanged(item); }   // editing releases the chosen product
-    aoProdRender(input);
-  });
-  input.addEventListener('keydown', e => {
-    const panel = document.getElementById('aoProdPanel');
-    const open = panel.style.display === 'block' && aoProdInput === input;
-    if (e.key === 'Escape') { if (open) { e.stopPropagation(); aoProdHide(); } return; }
-    if (!open) { if (e.key === 'ArrowDown') aoProdRender(input); return; }
-    const els = panel.querySelectorAll('.ao-prod-item');
-    if (!els.length) return;
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      e.preventDefault();
-      const dir = e.key === 'ArrowDown' ? 1 : -1;
-      let i = aoProdActive;
-      for (let k = 0; k < els.length; k++) {           // skip disabled rows
-        i = (i + dir + els.length) % els.length;
-        if (!els[i].classList.contains('disabled')) break;
-      }
-      aoProdActive = i;
-      els.forEach((el, j) => el.classList.toggle('active', j === i));
-      els[i].scrollIntoView({ block: 'nearest' });
-    } else if (e.key === 'Enter') {
-      e.preventDefault();
-      if (aoProdActive >= 0) aoProdPick(aoProdList[aoProdActive]);
-      else {                                            // Enter with one pickable match selects it
-        const ok = aoProdList.filter(p => p.stock > 0 && !aoProdTakenIds(input).has(String(p.id)));
-        if (ok.length === 1) aoProdPick(ok[0]);
-      }
-    }
-  });
-  input.addEventListener('blur', () => {
-    if (aoProdInput === input) aoProdHide();
-    if (!pid.value) input.value = '';                   // free text that wasn't picked is discarded
-  });
-}
-
-(function aoInitProdPanel() {
-  const panel = document.getElementById('aoProdPanel');
-  // mousedown (not click) fires before blur, so the pick isn't lost.
-  panel.addEventListener('mousedown', e => {
-    e.preventDefault();
-    const el = e.target.closest('.ao-prod-item');
-    if (el && !el.classList.contains('disabled')) aoProdPick(aoProdList[Number(el.dataset.i)]);
-  });
-  window.addEventListener('resize', aoProdHide);
-  document.querySelector('#addOrderModal .modal-body').addEventListener('scroll', aoProdHide);
+/* In-app browsers (Facebook on Android, etc.) have toolbars that appear/disappear, so
+   100vh / 100dvh can be taller than what is really visible. Track the visible height
+   in --ao-vh and lock the page behind the modal so it can't scroll under it. */
+(function aoViewport() {
+  const modal = document.getElementById('addOrderModal');
+  const set = () => {
+    const h = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
+    modal.style.setProperty('--ao-vh', (h * 0.01) + 'px');
+  };
+  set();
+  window.addEventListener('resize', set);
+  window.addEventListener('orientationchange', () => setTimeout(set, 250));
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', set);
+  new MutationObserver(() => {
+    const open = modal.classList.contains('open');
+    document.body.classList.toggle('ao-lock', open);
+    if (open) set();
+  }).observe(modal, { attributes: true, attributeFilter: ['class'] });
 })();
 
-function addOrderRow() {
-  const item = document.createElement('div');
-  item.className = 'ao-item';
-  item.innerHTML = `
-    <div class="ao-row">
-      <div class="ao-prod">
-        <input type="text" class="ao-prod-input" placeholder="Search product by name or code…" autocomplete="off" aria-label="Product" role="combobox" aria-autocomplete="list">
-        <input type="hidden" class="ao-pid" value="">
-      </div>
-      <input type="number" class="ao-qty" min="1" step="1" value="1" oninput="aoRecalc()">
-      <div class="ao-line-total">₱0.00</div>
-      <button type="button" class="ao-remove" title="Remove" onclick="aoProdHide(); this.closest('.ao-item').remove(); aoRecalc();">×</button>
-    </div>
-    <div class="ao-upload ao-rx" style="display:none;">
-      <label>Prescription * (required for this product — image, max 5 MB)</label>
-      <input type="file" accept="image/*" onchange="aoCheckFile(this)">
-    </div>`;
-  document.getElementById('aoRows').appendChild(item);
-  aoProdBind(item.querySelector('.ao-prod-input'));
-  aoRecalc();
-}
+(function aoInit() {
+  const search = document.getElementById('aoSearch');
+  const grid   = document.getElementById('aoProducts');
+  const list   = document.getElementById('aoCartList');
 
-/* Show the prescription upload only when the chosen product needs one. */
-function aoRowChanged(item) {
-  const p = AO_PRODUCTS.find(x => String(x.id) === item.querySelector('.ao-pid').value);
-  const rx = item.querySelector('.ao-rx');
-  rx.style.display = p && p.requiresPrescription ? '' : 'none';
-  if (!(p && p.requiresPrescription)) rx.querySelector('input').value = '';
-  aoRecalc();
-}
-
-function aoRecalc() {
-  let total = 0;
-  document.querySelectorAll('#aoRows .ao-item').forEach(item => {
-    const p   = AO_PRODUCTS.find(x => String(x.id) === item.querySelector('.ao-pid').value);
-    const qty = parseInt(item.querySelector('.ao-qty').value, 10) || 0;
-    const line = p ? p.price * qty : 0;
-    item.querySelector('.ao-line-total').textContent = fmt(line);
-    total += line;
+  search.addEventListener('input', () => aoRenderProducts());
+  search.addEventListener('keydown', e => {
+    if (e.key === 'Enter') {                     // Enter adds the product when exactly one matches
+      e.preventDefault();
+      const m = aoMatches(search.value.trim());
+      if (m.length === 1) aoAdd(m[0].id);
+    }
   });
-  document.getElementById('aoTotal').textContent = fmt(total);
-  aoTotalValue = total;
-  aoUpdateChange();
+  document.getElementById('aoSearchClear').addEventListener('click', () => {
+    search.value = ''; aoRenderProducts(); search.focus();
+  });
+
+  grid.addEventListener('click', e => {
+    const card = e.target.closest('.ao-card');
+    if (card) aoAdd(card.dataset.id);
+  });
+
+  document.getElementById('aoPager').addEventListener('click', e => {
+    const b = e.target.closest('.ao-pg');
+    if (!b || b.disabled) return;
+    aoPage = Number(b.dataset.page);
+    aoRenderProducts(false);
+    document.querySelector('#addOrderModal .ao-products-wrap').scrollTop = 0;
+  });
+
+  list.addEventListener('click', e => {
+    const btn = e.target.closest('[data-act]');
+    if (!btn) return;
+    const id   = Number(btn.closest('.ao-line').dataset.id);
+    const line = AO_CART.get(id), p = aoProduct(id);
+    if (!line || !p) return;
+    document.getElementById('aoError').style.display = 'none';
+    if (btn.dataset.act === 'rm') AO_CART.delete(id);
+    if (btn.dataset.act === 'dec') { if (line.qty <= 1) AO_CART.delete(id); else line.qty--; }
+    if (btn.dataset.act === 'inc') {
+      if (line.qty >= p.stock) { showAoError(`Only ${p.stock} of "${p.name}" in stock.`); return; }
+      line.qty++;
+    }
+    aoRenderCart();
+  });
+
+  list.addEventListener('input', e => {
+    if (!e.target.classList.contains('ao-qty')) return;
+    const id = Number(e.target.closest('.ao-line').dataset.id);
+    const line = AO_CART.get(id), p = aoProduct(id);
+    if (!line || !p) return;
+    let q = parseInt(e.target.value, 10);
+    if (Number.isNaN(q)) q = 0;                  // being retyped; fixed on blur
+    if (q > p.stock) { q = p.stock; e.target.value = q; showAoError(`Only ${p.stock} of "${p.name}" in stock.`); }
+    line.qty = q;
+    aoUpdateTotals(); aoSyncCards();
+  });
+  list.addEventListener('change', e => {
+    const t = e.target;
+    if (t.classList.contains('ao-qty')) {        // blank / 0 → back to 1
+      const line = AO_CART.get(Number(t.closest('.ao-line').dataset.id));
+      if (line && line.qty < 1) { line.qty = 1; t.value = 1; aoUpdateTotals(); aoSyncCards(); }
+    }
+  });
+
+  document.getElementById('aoMbarBtn').addEventListener('click', aoOpenCart);
+  document.getElementById('aoBack').addEventListener('click', aoCloseCart);
+  document.getElementById('aoClearCart').addEventListener('click', () => { AO_CART.clear(); aoRenderCart(); });
+  document.getElementById('aoPaymentAmount').addEventListener('input', aoUpdateChange);
+  document.getElementById('aoExact').addEventListener('click', () => {
+    document.getElementById('aoPaymentAmount').value = aoTotalValue ? aoTotalValue.toFixed(2) : '';
+    aoUpdateChange();
+  });
+})();
+
+async function openAddOrderModal() {
+  AO_CART.clear();
+  aoCloseCart();
+  document.getElementById('aoSearch').value = '';
+  document.getElementById('aoPaymentAmount').value = '';
+  const now = new Date(); now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+  const nowLocal = now.toISOString().slice(0, 16);
+  const dt = document.getElementById('aoDate');
+  dt.value = nowLocal; dt.max = nowLocal;
+  document.getElementById('aoError').style.display = 'none';
+  document.getElementById('aoProducts').innerHTML = '<div class="ao-state">Loading products…</div>';
+  document.getElementById('aoResultCount').textContent = '';
+  aoRenderCart();
+  aoSubmitting = false; setAoBusy(false);
+  openModal('addOrderModal');
+  const wide = window.matchMedia('(min-width: 981px)').matches;
+  document.getElementById('aoSearch').placeholder = wide ? 'Search products by name, generic name or code…' : 'Search products…';
+  if (wide) document.getElementById('aoSearch').focus();
+
+  try {
+    const res = await fetch(ROUTES.products, { headers: { 'Accept': 'application/json' } });
+    if (!res.ok) throw new Error('Failed to load products.');
+    AO_PRODUCTS = (await res.json()).products;
+  } catch (e) { AO_PRODUCTS = []; showAoError(e.message); }
+  aoRenderProducts();
 }
 
 function showAoError(msg) {
@@ -3320,85 +3338,30 @@ async function submitAddOrder() {
   if (aoSubmitting) return;
   document.getElementById('aoError').style.display = 'none';
 
-  const val = id => document.getElementById(id).value.trim();
-  const payment = document.getElementById('aoPayment').value;
-  const proof   = document.getElementById('aoProof').files[0];
-  if (payment === 'app' && !proof) { showAoError('Please upload the proof of payment.'); return; }
-
-  // Cash sales must record the money received (checked against the total below)
-  const paidAmount = parseFloat(document.getElementById('aoPaymentAmount').value);
-  if (payment === 'cash' && (Number.isNaN(paidAmount) || paidAmount < 0)) {
-    showAoError('Please enter the payment amount received.'); return;
-  }
+  if (!AO_CART.size) { showAoError('Add at least one product.'); return; }
 
   const form = new FormData();
-  const seen = new Set();
   let n = 0;
+  for (const [id, line] of AO_CART) {
+    const p = aoProduct(id);
+    if (!p) continue;
+    if (!line.qty || line.qty < 1) { showAoError('Quantities must be at least 1.'); return; }
+    if (line.qty > p.stock)        { showAoError(`Only ${p.stock} of "${p.name}" in stock.`); return; }
 
-  for (const item of document.querySelectorAll('#aoRows .ao-item')) {
-    const pid = item.querySelector('.ao-pid').value;
-    if (!pid) continue;
-    const qty = parseInt(item.querySelector('.ao-qty').value, 10);
-    const p   = AO_PRODUCTS.find(x => String(x.id) === pid);
-    if (!qty || qty < 1)  { showAoError('Quantities must be at least 1.'); return; }
-    if (seen.has(pid))    { showAoError('The same product is listed more than once.'); return; }
-    if (p && qty > p.stock) { showAoError(`Only ${p.stock} of "${p.name}" in stock.`); return; }
-
-    const rxFile = item.querySelector('.ao-rx input').files[0];
-    if (p && p.requiresPrescription && !rxFile) { showAoError(`Please upload the prescription for "${p.name}".`); return; }
-
-    seen.add(pid);
-    form.append(`items[${n}][product_id]`, pid);
-    form.append(`items[${n}][quantity]`, qty);
-    if (rxFile) form.append(`items[${n}][prescription_file]`, rxFile);
+    form.append(`items[${n}][product_id]`, p.id);
+    form.append(`items[${n}][quantity]`, line.qty);
     n++;
   }
   if (!n) { showAoError('Add at least one product.'); return; }
-  if (payment === 'cash' && Math.round(paidAmount * 100) < Math.round(aoTotalValue * 100)) {
+
+  // Cash: the money received must be entered and cover the total.
+  const paidAmount = parseFloat(document.getElementById('aoPaymentAmount').value);
+  if (Number.isNaN(paidAmount) || paidAmount < 0) { showAoError('Please enter the payment amount received.'); return; }
+  if (Math.round(paidAmount * 100) < Math.round(aoTotalValue * 100)) {
     showAoError('Payment is less than the order total (' + fmt(aoTotalValue) + ').'); return;
   }
 
-  if (aoSelectedCustomer) {
-    // Registered customer picked from the suggestions: send only the id, so
-    // the server reuses that account and creates / updates nothing.
-    form.append('customer[id]', aoSelectedCustomer.id);
-  } else {
-    // Phone is the only required detail; blank falls back to the default number.
-    const phone = aoNormalizePhone(val('aoPhone')) || AO_DEFAULT_PHONE;
-    if (!/^\+?[0-9]{7,15}$/.test(phone)) { showAoError('Please enter a valid phone number (e.g. 09XXXXXXXXX).'); return; }
-
-    aoSubmitting = true; setAoBusy(true);
-    let acct;
-    try { acct = await aoLookupPhone(phone); }
-    catch (e) { aoSubmitting = false; setAoBusy(false); showAoError(e.message); return; }
-
-    if (acct && !acct.usable) {
-      aoSubmitting = false; setAoBusy(false);
-      showAoError('This contact number belongs to a deactivated account. Please use a different number.');
-      return;
-    }
-
-    if (acct) {
-      // Number already registered: use that account. Nothing typed in the
-      // other customer fields is sent, so nothing on the account changes.
-      form.append('customer[id]', acct.id);
-    } else {
-      // New account. The server requires names when no id is sent, so blank
-      // names fall back to placeholders. Email/address/photo stay optional.
-      form.append('customer[first_name]', val('aoFirst') || 'Customer');
-      form.append('customer[last_name]',  val('aoLast')  || 'Walk-in');
-      if (val('aoEmail'))   form.append('customer[email]', val('aoEmail'));
-      form.append('customer[contact_number]', phone);
-      if (val('aoAddress')) form.append('customer[address]', val('aoAddress'));
-      form.append('customer[password]', document.getElementById('aoPassword').value || 'admin123');
-      const photo = document.getElementById('aoProfile').files[0];
-      if (photo) form.append('customer[profile_picture]', photo);
-    }
-  }
-
-  form.append('payment_method', payment);
-  if (payment === 'cash') form.append('payment', paidAmount);
-  if (payment === 'app' && proof) form.append('proof_of_payment', proof);
+  form.append('payment', paidAmount);
   if (document.getElementById('aoDate').value) form.append('order_date', document.getElementById('aoDate').value);
 
   aoSubmitting = true; setAoBusy(true);
@@ -3487,6 +3450,19 @@ function applySearch() {
 }
 document.getElementById('searchInput').addEventListener('input', applySearch);
 
+/* ─── Click a proof image to view it full size ─── */
+['dProofImage', 'dRefundProofImage', 'rProofImage'].forEach(id => {
+  const img = document.getElementById(id);
+  img.addEventListener('click', () => {
+    const big = document.getElementById('imageViewerImg');
+    big.src = img.src;
+    big.alt = img.alt;
+    openModal('imageViewer');
+  });
+});
+document.getElementById('imageViewer').addEventListener('click', () => closeModal('imageViewer'));
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal('imageViewer'); });
+
 /* ─── Close modals on backdrop click ─── */
 document.querySelectorAll('.modal-backdrop').forEach(backdrop => {
   backdrop.addEventListener('click', function(e) {
@@ -3498,6 +3474,10 @@ document.querySelectorAll('.modal-backdrop').forEach(backdrop => {
 renderTable('pending');            // paint the empty shell immediately
 loadOrders();                     // fetch (and sweep expired pickups)
 setInterval(() => loadOrders(true), ORDERS_POLL_MS);
+setInterval(checkForNewOrders, LIVE_POLL_MS);
+// Coming back to the tab (or the network) catches up straight away.
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkForNewOrders(); });
+window.addEventListener('online', checkForNewOrders);
 </script>
 <script>
 /* ══════════════════════════════════════════════════════

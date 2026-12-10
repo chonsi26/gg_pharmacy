@@ -68,6 +68,7 @@
   .cart-toast { background: #fff; border-left: 4px solid var(--red); box-shadow: 0 6px 22px rgba(0,0,0,0.15); border-radius: 6px; padding: 12px 16px; font-family: 'Montserrat', sans-serif; font-size: 13px; font-weight: 600; color: #222; display: flex; align-items: center; gap: 10px; min-width: 220px; max-width: 320px; opacity: 0; transform: translateX(30px); transition: opacity 0.3s ease, transform 0.3s ease; }
   .cart-toast.show { opacity: 1; transform: translateX(0); }
   .cart-toast i { color: #2e9e4f; font-size: 16px; flex-shrink: 0; }
+  .cart-toast.is-error i { color: #dc2626; }
   @media (max-width: 768px) {
     .cart-toast-container { top: auto; bottom: 20px; right: 12px; left: 12px; align-items: center; }
     .cart-toast { transform: translateY(20px); max-width: 100%; }
@@ -297,7 +298,7 @@
   .qty-control { display: flex; align-items: center; border: 2px solid var(--border); border-radius: 8px; overflow: hidden; flex-shrink: 0; }
   .qty-control button { width: 38px; height: 46px; border: none; background: #f5f5f5; font-size: 18px; font-weight: 800; cursor: pointer; color: var(--text); transition: background 0.15s; }
   .qty-control button:hover { background: #eee; }
-  .qty-control input { width: 52px; height: 46px; border: none; border-left: 2px solid var(--border); border-right: 2px solid var(--border); text-align: center; font-family: 'Montserrat', sans-serif; font-weight: 700; font-size: 15px; outline: none; }
+  .qty-control input { -moz-appearance: textfield; appearance: textfield; width: 52px; height: 46px; border: none; border-left: 2px solid var(--border); border-right: 2px solid var(--border); text-align: center; font-family: 'Montserrat', sans-serif; font-weight: 700; font-size: 15px; outline: none; }
   .qty-cart-row .add-cart-main { flex: 1 1 0; min-width: 0; padding: 0 10px; white-space: nowrap; overflow: hidden; background: var(--red); color: #fff; border: none; border-radius: 8px; height: 46px; font-family: 'Montserrat', sans-serif; font-weight: 800; font-size: 13px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; transition: background 0.2s; }
   .qty-cart-row .add-cart-main:hover { background: var(--dark-red); }
   .qty-cart-row .wishlist-btn { width: 46px; height: 46px; border: 2px solid var(--border); border-radius: 8px; background: #fff; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 18px; color: #aaa; transition: all 0.2s; flex-shrink: 0; }
@@ -838,7 +839,7 @@
       <div class="qty-cart-row">
         <div class="qty-control {{ $inStock ? '' : 'is-disabled' }}">
           <button type="button" id="qtyMinus" aria-label="Decrease quantity" @disabled(! $inStock)>−</button>
-          <input type="number" id="qtyInput" value="{{ $inStock ? 1 : 0 }}" min="1" max="{{ max($availableStock, 1) }}" data-max="{{ max($availableStock, 1) }}" readonly>
+          <input type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" id="qtyInput" value="{{ $inStock ? 1 : 0 }}" data-max="{{ max($availableStock, 1) }}" aria-label="Quantity" @readonly(! $inStock)>
           <button type="button" id="qtyPlus" aria-label="Increase quantity" @disabled(! $inStock)>+</button>
         </div>
         @if($inStock)
@@ -1265,22 +1266,59 @@
 
 {{-- Shared add-to-cart logic: POSTs to /cart/add, updates .cart-badge elements,
      and fires cart:guest / cart:added / cart:error events on document. --}}
-<script src="{{ asset('js/cart.js') }}" data-add-url="{{ route('cart.add') }}" data-count-url="{{ route('cart.count') }}"></script>
+<script src="{{ asset('js/cart.js') }}?v={{ @filemtime(public_path('js/cart.js')) }}" data-add-url="{{ route('cart.add') }}" data-count-url="{{ route('cart.count') }}"></script>
 
 <script>
   // ── Qty controls ────────────────────────────────────────────────────────────
-  const qtyInput = document.getElementById('qtyInput');
+  // The quantity can be typed directly or changed with the − / + buttons.
+  // Ceiling = total stock across ALL batches; the server rolls over to the
+  // next batch automatically when the active one runs out.
+  const qtyInput  = document.getElementById('qtyInput');
+  const limitNote = document.getElementById('stockLimitNote');
+  const qtyMax    = () => parseInt(qtyInput.dataset.max, 10) || 1;
+
+  function updateLimitNote() {
+    if (limitNote) limitNote.classList.toggle('show', (parseInt(qtyInput.value, 10) || 0) >= qtyMax());
+  }
+
+  // While typing: digits only, and never above the available stock.
+  // An empty field is allowed temporarily so the user can retype a number.
+  qtyInput.addEventListener('input', () => {
+    let v = qtyInput.value.replace(/\D/g, '').replace(/^0+(?=\d)/, '');
+    if (v !== '' && parseInt(v, 10) > qtyMax()) v = String(qtyMax());
+    qtyInput.value = v;
+    updateLimitNote();
+  });
+
+  // When finished typing: an empty / zero value falls back to 1.
+  function normalizeQty() {
+    if (qtyInput.readOnly) return;
+    let n = parseInt(qtyInput.value, 10);
+    if (isNaN(n) || n < 1) n = 1;
+    if (n > qtyMax()) n = qtyMax();
+    qtyInput.value = n;
+    updateLimitNote();
+  }
+  qtyInput.addEventListener('blur', normalizeQty);
+  qtyInput.addEventListener('change', normalizeQty);
+  qtyInput.addEventListener('focus', () => { if (!qtyInput.readOnly) qtyInput.select(); });
+  qtyInput.addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); normalizeQty(); qtyInput.blur(); }
+    else if (e.key === 'ArrowUp')   { e.preventDefault(); document.getElementById('qtyPlus').click(); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); document.getElementById('qtyMinus').click(); }
+  });
+
   document.getElementById('qtyMinus').addEventListener('click', () => {
-    if (parseInt(qtyInput.value) > 1) qtyInput.value = parseInt(qtyInput.value) - 1;
-    document.getElementById('stockLimitNote')?.classList.remove('show');
+    normalizeQty();
+    const n = parseInt(qtyInput.value, 10);
+    if (n > 1) qtyInput.value = n - 1;
+    updateLimitNote();
   });
   document.getElementById('qtyPlus').addEventListener('click', () => {
-    // Ceiling = total stock across ALL batches; the server rolls over to the
-    // next batch automatically when the active one runs out.
-    const maxQty = parseInt(qtyInput.dataset.max, 10) || 1;
-    const limitNote = document.getElementById('stockLimitNote');
-    if (parseInt(qtyInput.value) < maxQty) qtyInput.value = parseInt(qtyInput.value) + 1;
-    if (limitNote) limitNote.classList.toggle('show', parseInt(qtyInput.value) >= maxQty);
+    normalizeQty();
+    const n = parseInt(qtyInput.value, 10);
+    if (n < qtyMax()) qtyInput.value = n + 1;
+    updateLimitNote();
   });
 
   // ── Wishlist toggle ─────────────────────────────────────────────────────────
@@ -1490,7 +1528,7 @@
     return mainImg || document.querySelector('.product-img img, img');
   }
 
-  function showCartToast(message) {
+  function showCartToast(message, type) {
     let container = document.getElementById('cartToastContainer');
     if (!container) {
       container = document.createElement('div');
@@ -1499,8 +1537,8 @@
       document.body.appendChild(container);
     }
     const toast = document.createElement('div');
-    toast.className = 'cart-toast';
-    toast.innerHTML = '<i class="fas fa-check-circle"></i><span></span>';
+    toast.className = 'cart-toast' + (type === 'error' ? ' is-error' : '');
+    toast.innerHTML = '<i class="fas ' + (type === 'error' ? 'fa-times-circle' : 'fa-check-circle') + '"></i><span></span>';
     toast.querySelector('span').textContent = message;
     container.appendChild(toast);
 
@@ -1553,7 +1591,13 @@
     // Visible, not just console — a silent failure here is why "add to
     // cart" can look broken with no clue why. Swap for a toast if the site
     // has one.
-    alert(e.detail?.message || 'Could not add item to cart. Please try again.');
+    const d = e.detail || {};
+    const isStock = d.status === 'limit' || d.status === 'out_of_stock';
+    const detail = isStock ? d : Object.assign({ title: 'Could not add to cart' }, d, {
+      message: d.message || 'Could not add item to cart. Please try again.',
+    });
+    if (window.CartUI?.showLimitModal) window.CartUI.showLimitModal(detail);   // modal, never alert()
+    else showCartToast(detail.message, 'error');
   });
 
   @auth

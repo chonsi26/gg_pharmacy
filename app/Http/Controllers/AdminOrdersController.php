@@ -11,11 +11,11 @@ use App\Services\OrderService;
 use App\Services\SmsService;
 use App\Support\ResetsAutoIncrement;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
-use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class AdminOrdersController extends Controller
@@ -25,6 +25,14 @@ class AdminOrdersController extends Controller
 
     /** Cancellation reason recorded on orders that were never picked up in time. */
     public const EXPIRED_REASON = 'Order expired';
+
+    /**
+     * Manual (walk-in) orders are always recorded under this account. It is
+     * registered automatically on the first manual order, already phone
+     * verified, with the default password below.
+     */
+    public const DEFAULT_CUSTOMER_PHONE    = '09171589782';
+    public const DEFAULT_CUSTOMER_PASSWORD = 'admin123';
 
     /**
      * Maps DB statuses to the keys the orders.blade.php UI uses.
@@ -55,6 +63,11 @@ class AdminOrdersController extends Controller
     {
         $expired = $this->autoExpireReadyOrders();
 
+        // Taken BEFORE the orders are read: if an order arrives while this
+        // request runs, the next signature poll sees a different value and
+        // reloads, so nothing can slip through the gap.
+        $signature = $this->ordersSignature();
+
         $orders = Order::with([
                 'user' => fn ($q) => $q->withTrashed(),
                 'items.product',
@@ -67,23 +80,56 @@ class AdminOrdersController extends Controller
         return response()->json([
             'orders'        => $orders,
             'expired_count' => $expired,
+            'signature'     => $signature,
         ]);
+    }
+
+    /**
+     * Tiny "did anything change?" probe, polled every few seconds by
+     * orders.blade.php. One aggregate query, no models and no relations, so
+     * it is cheap enough to run often; the page only downloads the full
+     * order list (data()) when this value differs from the last one it saw.
+     *
+     * It changes when an order is placed (count / max id), updated by the
+     * customer or staff, e.g. status change, proof or prescription upload
+     * (max updated_at), deleted, or the table is reset (count).
+     */
+    public function signature(): JsonResponse
+    {
+        return response()->json(['signature' => $this->ordersSignature()]);
+    }
+
+    private function ordersSignature(): string
+    {
+        $row = Order::query()
+            ->selectRaw('COUNT(*) as total, MAX(id) as last_id, MAX(updated_at) as last_update')
+            ->first();
+
+        return md5($row->total . '|' . $row->last_id . '|' . $row->last_update);
     }
 
     // ─────────────────────────────────────────────────────────────────────
     //  Manual order entry ("Add Order" button)
     // ─────────────────────────────────────────────────────────────────────
 
-    /** Product picker feed for the Add Order modal. */
+    /**
+     * Product feed for the Add Order kiosk: every active product that has
+     * sellable stock, with its image. Stock is eager-loaded in the same query
+     * (withAvailableStock) so there is no per-product query.
+     */
     public function products(): JsonResponse
     {
         $products = Product::active()
+            ->hasAvailableStock()
+            ->withAvailableStock()
             ->orderBy('name')
             ->get()
             ->map(fn (Product $p) => [
                 'id'                   => $p->id,
                 'name'                 => $p->name,
+                'generic'              => $p->generic_name,
                 'code'                 => $p->code_name,
+                'image'                => $this->imageUrl($p->image),
                 'price'                => $p->price,
                 'stock'                => $p->availableStock(),
                 'requiresPrescription' => (bool) $p->requires_prescription,
@@ -129,60 +175,35 @@ class AdminOrdersController extends Controller
     }
 
     /**
-     * Record an already-finished sale (e.g. a walk-in customer) as a
-     * COMPLETED order. A customer picked from the suggestions (customer.id) is
-     * used as-is; otherwise the customer is matched by email, or created in the
-     * users table when new, and each item's quantity is deducted from an
-     * active, unexpired stock batch — all in one transaction, so a stock
-     * problem leaves no half-created order or customer behind.
+     * Record an already-finished walk-in sale as a COMPLETED, cash order.
      *
-     * Multipart request: app-paid orders need a proof_of_payment image, and
-     * every prescription-only product needs its own prescription_file image.
+     * There is no customer or payment-method input: the order is always cash
+     * and always recorded under the default walk-in account
+     * (DEFAULT_CUSTOMER_PHONE), which is registered automatically the first
+     * time it is needed. Each item's quantity is deducted from the available
+     * stock batches, all in one transaction, so a stock problem leaves no
+     * half-created order or customer behind.
+     *
+     * Walk-in sale: prescription-only products need no upload here, because
+     * the admin checks the customer's prescription in person.
      */
     public function store(Request $request): JsonResponse
     {
         $data = $request->validate([
-            // Set only when a registered customer was picked from the suggestions.
-            'customer.id'              => ['nullable', 'integer', Rule::exists('users', 'id')->where(fn ($q) => $q->where('is_active', true)->whereNull('deleted_at'))],
-            'customer.first_name'      => ['required_without:customer.id', 'nullable', 'string', 'max:255'],
-            'customer.last_name'       => ['required_without:customer.id', 'nullable', 'string', 'max:255'],
-            'customer.email'           => ['nullable', 'email', 'max:255'],
-            'customer.contact_number'  => ['nullable', 'string', 'max:20'],
-            'customer.address'         => ['nullable', 'string', 'max:500'],
-            'customer.password'        => ['nullable', 'string', 'min:6', 'max:255'],
-            'customer.profile_picture' => ['nullable', 'image', 'max:5120'],
-            'payment_method'           => ['required', 'in:cash,app'],
-            'payment'                  => ['nullable', 'numeric', 'min:0', 'max:99999999.99'],
-            'proof_of_payment'         => ['nullable', 'image', 'max:5120'],
-            'order_date'               => ['nullable', 'date', 'before_or_equal:now'],
-            'items'                    => ['required', 'array', 'min:1'],
-            'items.*.product_id'       => ['required', 'integer', 'distinct', 'exists:products,id'],
-            'items.*.quantity'         => ['required', 'integer', 'min:1', 'max:10000'],
-            'items.*.prescription_file'=> ['nullable', 'image', 'max:5120'],
+            'payment'                   => ['required', 'numeric', 'min:0', 'max:99999999.99'],
+            'order_date'                => ['nullable', 'date', 'before_or_equal:now'],
+            'items'                     => ['required', 'array', 'min:1'],
+            'items.*.product_id'        => ['required', 'integer', 'distinct', 'exists:products,id'],
+            'items.*.quantity'          => ['required', 'integer', 'min:1', 'max:10000'],
         ], [
-            'customer.id.exists'                    => 'The selected customer is no longer available. Please pick the customer again.',
-            'customer.first_name.required_without' => 'Please enter the customer\'s first name.',
-            'customer.last_name.required_without'  => 'Please enter the customer\'s last name.',
-            'customer.email.email'         => 'Please enter a valid email address.',
-            'customer.password.min'        => 'The password must be at least 6 characters.',
-            'payment.numeric'              => 'Enter a valid payment amount.',
-            'payment.min'                  => 'Enter a valid payment amount.',
-            'items.required'               => 'Add at least one product.',
-            'items.*.product_id.distinct'  => 'The same product is listed more than once.',
-            '*.image'                      => 'Uploaded files must be images.',
-            '*.max'                        => 'Uploaded images may not be larger than 5 MB.',
+            'payment.required'            => 'Please enter the payment amount received.',
+            'payment.numeric'             => 'Enter a valid payment amount.',
+            'payment.min'                 => 'Enter a valid payment amount.',
+            'items.required'              => 'Add at least one product.',
+            'items.*.product_id.distinct' => 'The same product is listed more than once.',
+            '*.image'                     => 'Uploaded files must be images.',
+            '*.max'                       => 'Uploaded images may not be larger than 5 MB.',
         ]);
-
-        if ($data['payment_method'] === 'app' && ! $request->hasFile('proof_of_payment')) {
-            throw ValidationException::withMessages(['proof_of_payment' => 'Please upload the proof of payment for this app payment.']);
-        }
-
-        // Cash sales record the money received (must cover the total, checked
-        // once the total is known, inside the transaction). App sales were
-        // paid online, so payment is recorded as the exact total.
-        if ($data['payment_method'] === 'cash' && ! $request->filled('payment')) {
-            throw ValidationException::withMessages(['payment' => 'Please enter the payment amount received.']);
-        }
 
         $when = ! empty($data['order_date']) ? Carbon::parse($data['order_date']) : now();
 
@@ -194,16 +215,10 @@ class AdminOrdersController extends Controller
             $lines    = [];
             $subtotal = 0.0;
 
-            // 1) Validate everything (stock + required uploads) before touching any data.
+            // 1) Validate everything (stock) before touching any data.
             foreach (array_values($data['items']) as $i => $line) {
                 $product = $products[$line['product_id']];
                 $qty     = (int) $line['quantity'];
-
-                if ($product->requires_prescription && ! $request->hasFile("items.$i.prescription_file")) {
-                    throw ValidationException::withMessages([
-                        'items' => "Please upload the prescription for \"{$product->name}\".",
-                    ]);
-                }
 
                 // The line may span several batches: the total across all of them
                 // must cover it, and deductStock() rolls over between batches.
@@ -219,30 +234,27 @@ class AdminOrdersController extends Controller
                 $lines[] = compact('i', 'product', 'qty', 'lineSubtotal');
             }
 
-            // Cash must cover the total; app orders are paid in full.
-            $payment = $data['payment_method'] === 'cash'
-                ? round((float) $data['payment'], 2)
-                : round($subtotal, 2);
+            // Cash: the money received must cover the total.
+            $payment = round((float) $data['payment'], 2);
 
             if ($payment < round($subtotal, 2)) {
                 throw ValidationException::withMessages(['payment' => 'The payment is less than the order total.']);
             }
 
-            // 2) Customer + uploads + order.
-            $customer = $this->resolveCustomer($data['customer'], $request->file('customer.profile_picture'));
+            // 2) Customer (default walk-in account) + order.
+            $customer = $this->resolveDefaultCustomer();
 
             $order = new Order([
-                'user_id'          => $customer->id,
-                'order_number'     => Order::generateOrderNumber(),
-                'status'           => 'picked_up',
-                'subtotal'         => round($subtotal, 2),
-                'total'            => round($subtotal, 2),
-                'payment'          => $payment,
-                'payment_method'   => $data['payment_method'],
-                'proof_of_payment' => $this->storePublic($request->file('proof_of_payment'), 'payment-proofs'),
-                'confirmed_at'     => $when,
-                'ready_at'         => $when,
-                'picked_up_at'     => $when,
+                'user_id'        => $customer->id,
+                'order_number'   => Order::generateOrderNumber(),
+                'status'         => 'picked_up',
+                'subtotal'       => round($subtotal, 2),
+                'total'          => round($subtotal, 2),
+                'payment'        => $payment,
+                'payment_method' => 'cash',
+                'confirmed_at'   => $when,
+                'ready_at'       => $when,
+                'picked_up_at'   => $when,
             ]);
             $order->created_at = $when;
             $order->save();
@@ -255,7 +267,6 @@ class AdminOrdersController extends Controller
                     'unit_price'        => $l['product']->price,
                     'unit_old_price'    => $l['product']->old_price,
                     'subtotal'          => $l['lineSubtotal'],
-                    'prescription_file' => $this->storePublic($request->file("items.{$l['i']}.prescription_file"), 'prescriptions'),
                 ]);
 
                 try {
@@ -285,39 +296,47 @@ class AdminOrdersController extends Controller
     }
 
     /**
-     * A customer picked from the suggestions (id) is returned untouched: no new
-     * user is created and nothing on that account is updated.
-     * Otherwise find the customer by email, or create a new users row for them.
-     * Walk-ins without an email get a unique placeholder (users.email is
-     * required + unique). An existing account is reused untouched — the
-     * password / photo typed in the modal only apply to a NEW customer.
+     * The default walk-in customer every manual order is recorded under.
+     *
+     * Found by its phone number (DEFAULT_CUSTOMER_PHONE). When it is not
+     * registered yet it is created right now — password "admin123" (hashed by
+     * the User cast) and the phone already verified, so it never goes through
+     * OTP. An existing account is reused untouched.
      */
-    private function resolveCustomer(array $input, $profilePicture = null): User
+    private function resolveDefaultCustomer(): User
     {
-        if (! empty($input['id'])) {
-            return User::findOrFail($input['id']);
-        }
+        $find = fn () => User::withTrashed()->where('contact_number', self::DEFAULT_CUSTOMER_PHONE)->first();
 
-        $email = Str::lower(trim((string) ($input['email'] ?? '')));
+        $user = $find();
 
-        if ($email !== '') {
-            $existing = User::withTrashed()->where('email', $email)->first();
-
-            if ($existing) {
-                return $existing;
+        if (! $user) {
+            try {
+                $user = new User([
+                    'first_name'     => 'Walk-in',
+                    'last_name'      => 'Customer',
+                    // users.email is optional; the placeholder marks it as internal
+                    // (the admin screens show @walkin.local emails as empty).
+                    'email'          => 'walkin-' . Str::lower(Str::random(12)) . '@walkin.local',
+                    'contact_number' => self::DEFAULT_CUSTOMER_PHONE,
+                    'password'       => self::DEFAULT_CUSTOMER_PASSWORD,
+                    'is_active'      => true,
+                ]);
+                // Not mass-assignable on User, so set it directly: already verified.
+                $user->phone_verified_at = now();
+                $user->save();
+            } catch (QueryException $e) {
+                // Two first orders raced and the other one registered it first.
+                $user = $find() ?? throw $e;
             }
         }
 
-        return User::create([
-            'first_name'      => trim($input['first_name']),
-            'last_name'       => trim($input['last_name']),
-            'email'           => $email !== '' ? $email : 'walkin-' . Str::lower(Str::random(12)) . '@walkin.local',
-            'contact_number'  => ($input['contact_number'] ?? null) ?: null,
-            'address'         => ($input['address'] ?? null) ?: null,
-            'profile_picture' => $this->storePublic($profilePicture, 'profile-pictures'),
-            'password'        => ($input['password'] ?? null) ?: 'admin123', // hashed by the User cast
-            'is_active'       => true,
-        ]);
+        if ($user->trashed() || ! $user->is_active) {
+            throw ValidationException::withMessages([
+                'items' => 'The default walk-in account (' . self::DEFAULT_CUSTOMER_PHONE . ') is deactivated or deleted. Reactivate it to record manual orders.',
+            ]);
+        }
+
+        return $user;
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -633,6 +652,9 @@ class AdminOrdersController extends Controller
             'customer'     => $order->user?->full_name ?? 'Deleted user',
             'customerPhoto'=> $this->imageUrl($order->user?->profile_picture),
             'customerPhone'=> $order->user?->contact_number,
+            // Walk-in sales are recorded under the default account; their
+            // prescriptions are checked in person, so none are ever attached.
+            'isWalkIn'     => $order->user?->contact_number === self::DEFAULT_CUSTOMER_PHONE,
             'date'         => $order->created_at->format('M j · g:i A'),
             'payment'      => $order->isOnlinePayment() ? 'online' : 'cash',
             'status'       => self::UI_STATUS[$order->status] ?? $order->status,

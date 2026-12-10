@@ -68,6 +68,7 @@
   .cart-toast { background: #fff; border-left: 4px solid var(--red); box-shadow: 0 6px 22px rgba(0,0,0,0.15); border-radius: 6px; padding: 12px 16px; font-family: 'Montserrat', sans-serif; font-size: 13px; font-weight: 600; color: #222; display: flex; align-items: center; gap: 10px; min-width: 220px; max-width: 320px; opacity: 0; transform: translateX(30px); transition: opacity 0.3s ease, transform 0.3s ease; }
   .cart-toast.show { opacity: 1; transform: translateX(0); }
   .cart-toast i { color: #2e9e4f; font-size: 16px; flex-shrink: 0; }
+  .cart-toast.is-error i { color: #dc2626; }
   @media (max-width: 768px) {
     .cart-toast-container { top: auto; bottom: 20px; right: 12px; left: 12px; align-items: center; }
     .cart-toast { transform: translateY(20px); max-width: 100%; }
@@ -1144,7 +1145,7 @@
 
 {{-- Shared add-to-cart logic: POSTs to /cart/add, updates .cart-badge elements,
      and fires cart:guest / cart:added / cart:error events on document. --}}
-<script src="{{ asset('js/cart.js') }}" data-add-url="{{ route('cart.add') }}" data-count-url="{{ route('cart.count') }}"></script>
+<script src="{{ asset('js/cart.js') }}?v={{ @filemtime(public_path('js/cart.js')) }}" data-add-url="{{ route('cart.add') }}" data-count-url="{{ route('cart.count') }}"></script>
 
 <script>
   // ── Wishlist toggle ─────────────────────────────────────────────────────────
@@ -1261,7 +1262,7 @@
     return mainImg || document.querySelector('.product-img img, img');
   }
 
-  function showCartToast(message) {
+  function showCartToast(message, type) {
     let container = document.getElementById('cartToastContainer');
     if (!container) {
       container = document.createElement('div');
@@ -1270,8 +1271,8 @@
       document.body.appendChild(container);
     }
     const toast = document.createElement('div');
-    toast.className = 'cart-toast';
-    toast.innerHTML = '<i class="fas fa-check-circle"></i><span></span>';
+    toast.className = 'cart-toast' + (type === 'error' ? ' is-error' : '');
+    toast.innerHTML = '<i class="fas ' + (type === 'error' ? 'fa-times-circle' : 'fa-check-circle') + '"></i><span></span>';
     toast.querySelector('span').textContent = message;
     container.appendChild(toast);
 
@@ -1324,7 +1325,13 @@
     // Visible, not just console — a silent failure here is why "add to
     // cart" can look broken with no clue why. Swap for a toast if the site
     // has one.
-    alert(e.detail?.message || 'Could not add item to cart. Please try again.');
+    const d = e.detail || {};
+    const isStock = d.status === 'limit' || d.status === 'out_of_stock';
+    const detail = isStock ? d : Object.assign({ title: 'Could not add to cart' }, d, {
+      message: d.message || 'Could not add item to cart. Please try again.',
+    });
+    if (window.CartUI?.showLimitModal) window.CartUI.showLimitModal(detail);   // modal, never alert()
+    else showCartToast(detail.message, 'error');
   });
 
   @auth
@@ -1625,7 +1632,16 @@
         },
         body: JSON.stringify({ quantity }),
       })
-        .then(res => { if (!res.ok) throw new Error('update failed'); return res.json(); })
+        .then(async res => {
+          const data = await res.json().catch(() => ({}));
+          if (res.status === 422 && (data.status === 'limit' || data.status === 'out_of_stock')) {
+            const err = new Error('stock limit');
+            err.limit = data;
+            throw err;
+          }
+          if (!res.ok) throw new Error('update failed');
+          return data;
+        })
         .then(data => {
           updateCartBadges(data.cart_count);
           // If the server trimmed the quantity to the stock it actually has, show that.
@@ -1634,19 +1650,40 @@
             input.value = data.quantity;
             row.querySelector('.qty-minus').disabled = data.quantity <= 1;
             row.querySelector('.qty-plus').disabled = data.quantity >= maxQtyFor(row);
-            showCartToast('Only ' + data.quantity + ' available.');
+            showCartToast('Only ' + data.quantity + ' available.', 'error');
           }
           updateItemSubtotalDisplay(row);
           recalcSummary();
         })
-        .catch(() => showCartToast('Could not update quantity. Please try again.'));
+        .catch(err => {
+          if (err.limit) { showStockLimit(row, err.limit); return; }
+          showCartToast('Could not update quantity. Please try again.');
+        });
+    }
+
+    // Stock limit hit on the cart page: snap the row back to what the server
+    // allows and tell the customer in a modal (never alert()).
+    function showStockLimit(row, detail) {
+      if (detail.quantity !== undefined) {
+        const input = row.querySelector('.qty-input');
+        input.value = detail.quantity;
+        row.querySelector('.qty-minus').disabled = detail.quantity <= 1;
+        row.querySelector('.qty-plus').disabled = detail.quantity >= maxQtyFor(row);
+        updateItemSubtotalDisplay(row);
+        recalcSummary();
+      }
+      if (window.CartUI?.showLimitModal) window.CartUI.showLimitModal(detail);
+      else showCartToast(detail.message || 'Maximum available quantity reached.', 'error');
     }
 
     function stepQuantity(row, direction) {
       const input = row.querySelector('.qty-input');
       let value = parseInt(input.value, 10) || 1;
       const maxQty = maxQtyFor(row);
-      if (direction === 'plus' && value >= maxQty) { showCartToast('Maximum available quantity reached.'); return; }
+      if (direction === 'plus' && value >= maxQty) {
+        showStockLimit(row, { status: 'limit', message: 'Limit reached: only ' + maxQty + ' in stock.' });
+        return;
+      }
       value = direction === 'minus' ? Math.max(1, value - 1) : Math.min(maxQty, value + 1);
       input.value = value;
       row.querySelector('.qty-minus').disabled = value <= 1;
@@ -1698,7 +1735,10 @@
       let value = parseInt(e.target.value, 10);
       if (isNaN(value) || value < 1) value = 1;
       const maxQty = maxQtyFor(row);
-      if (value > maxQty) { value = maxQty; showCartToast('Only ' + maxQty + ' available.'); }
+      if (value > maxQty) {
+        value = maxQty;
+        showStockLimit(row, { status: 'limit', message: 'Limit reached: only ' + maxQty + ' in stock.' });
+      }
       e.target.value = value;
       row.querySelector('.qty-minus').disabled = value <= 1;
       row.querySelector('.qty-plus').disabled = value >= maxQty;

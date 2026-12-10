@@ -44,9 +44,10 @@ class AdminFinancialsController extends Controller
         $manualIncome  = (float) $records->where('type', Financial::TYPE_INCOME)->sum('amount');
         $manualExpense = (float) $records->where('type', Financial::TYPE_EXPENSE)->sum('amount');
 
-        // Automatic figures: customer order payments (income) and stock
-        // unit costs (expense). They have no category/description, so they
-        // are left out whenever a category or search filter is active.
+        // Automatic figures: customer order payments (income) and the unit
+        // costs of finalized (out of stock / expired) stock (expense). They
+        // have no category/description, so they are left out whenever a
+        // category or search filter is active.
         $date          = $validated['date'] ?? null;
         $type          = $validated['type'] ?? null;
         $hasTextFilter = ! empty($validated['category']) && $validated['category'] !== 'all'
@@ -68,9 +69,28 @@ class AdminFinancialsController extends Controller
             }
 
             if (! $type || in_array($type, ['all', Financial::TYPE_EXPENSE], true)) {
-                // Every stock row's unit_cost added together.
+                // Only FINALIZED stock batches count as an expense: batches that
+                // are out of stock (quantity <= 0) or expired. Batches that are
+                // still active/queued (quantity left and not expired) are left
+                // out until they run out or expire, then they are included.
+                //
+                // When a date filter is applied, a batch belongs to the day it
+                // was finalized: its expiry date if it expired while still
+                // holding stock, or the day it was last updated (emptied) if
+                // it is out of stock.
                 $stockExpense = (float) Stock::query()
-                    ->when($date, fn ($q) => $q->whereDate('created_at', $date))
+                    ->where(function ($q) {
+                        $q->where('quantity', '<=', 0)
+                          ->orWhere(fn ($q) => $q->expired());
+                    })
+                    ->when($date, function ($q) use ($date) {
+                        $q->where(function ($q) use ($date) {
+                            $q->where(fn ($q) => $q->where('quantity', '>', 0)
+                                                   ->whereDate('expiry_date', $date))
+                              ->orWhere(fn ($q) => $q->where('quantity', '<=', 0)
+                                                     ->whereDate('updated_at', $date));
+                        });
+                    })
                     ->sum('unit_cost');
             }
         }

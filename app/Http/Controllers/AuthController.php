@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Services\OtpService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -15,7 +16,7 @@ class AuthController extends Controller
 {
     // ── Login ─────────────────────────────────────────────────────────────────
 
-    public function login(Request $request): RedirectResponse
+    public function login(Request $request, OtpService $otp): RedirectResponse
     {
         $request->validate(
             [
@@ -39,6 +40,15 @@ class AuthController extends Controller
         ];
 
         if (Auth::attempt($credentials, $request->boolean('remember'))) {
+            $user = Auth::user();
+
+            // Registered but never confirmed the OTP: don't let them in, send a fresh code instead.
+            if (! $user->phone_verified_at) {
+                Auth::logout();
+
+                return $this->startOtpChallenge($request, $user, $otp);
+            }
+
             $request->session()->regenerate();
 
             return redirect()->intended(route('home'));
@@ -52,7 +62,7 @@ class AuthController extends Controller
 
     // ── Register ──────────────────────────────────────────────────────────────
 
-    public function register(Request $request): RedirectResponse
+    public function register(Request $request, OtpService $otp): RedirectResponse
     {
         // Normalise the phone first so spaces/dashes can't bypass the unique check.
         if ($request->filled('contact_number')) {
@@ -107,11 +117,9 @@ class AuthController extends Controller
             return $user;
         });
 
-        Auth::login($user);
-
-        $request->session()->regenerate();
-
-        return redirect()->route('home');
+        // The account exists but is NOT logged in yet: they must confirm the SMS code first
+        // (OtpController::verify logs them in once the code is correct).
+        return $this->startOtpChallenge($request, $user, $otp);
     }
 
     // ── Logout ────────────────────────────────────────────────────────────────
@@ -126,6 +134,24 @@ class AuthController extends Controller
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
+
+    /** Send an OTP to the user's phone and make the home page open the "Enter code" modal. */
+    private function startOtpChallenge(Request $request, User $user, OtpService $otp): RedirectResponse
+    {
+        $result = $otp->issue($user);
+
+        $request->session()->regenerate();
+        $request->session()->put('otp', [
+            'user_id'      => $user->id,
+            'phone_masked' => OtpService::maskPhone((string) $user->contact_number),
+            'expires_at'   => $result['otp']->expires_at->timestamp,
+            'resend_at'    => now()->addSeconds(OtpService::RESEND_COOLDOWN_SECONDS)->timestamp,
+        ]);
+
+        return redirect()->route('home')
+            ->with('otp_modal', true)          // one-shot: auto-opens the modal on the next page load
+            ->with('otp_sent', $result['sent']);
+    }
 
     /** Strip spaces, dashes, dots and brackets; keep digits and a leading "+". */
     private function normalizePhone(string $phone): string

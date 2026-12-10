@@ -1337,6 +1337,16 @@ tbody tr:last-child td { border-bottom: none; }
   .ps-toolbar input { flex: 1; min-width: 180px; }
   .ps-table-wrap { border: 1px solid var(--border); border-radius: 8px; }
   .row-action-btn.activate:hover { border-color: var(--green); color: var(--green); }
+
+  /* ── Disposed button + modal ── */
+  .disposed-bar { display: flex; justify-content: flex-end; margin-top: 16px; }
+  .disposed-bar .btn-sm { padding: 8px 16px; font-size: 13px; background: var(--surface); }
+  .disposed-tabs { display: flex; gap: 4px; margin-bottom: 12px; border-bottom: 1px solid var(--border); }
+  .disposed-tab { display: flex; align-items: center; gap: 8px; padding: 9px 14px; background: none; border: none; border-bottom: 2px solid transparent; cursor: pointer; font: inherit; font-size: 13px; font-weight: 600; color: var(--muted); }
+  .disposed-tab:hover { color: var(--text); }
+  .disposed-tab.active { color: var(--red); border-bottom-color: var(--red); }
+  .disposed-section[hidden] { display: none; }
+  .disposed-section .ps-table-wrap { max-height: 55vh; overflow: auto; }
 </style>
 </head>
 <body>
@@ -1345,6 +1355,64 @@ tbody tr:last-child td { border-bottom: none; }
   <span id="toastMsg">Done.</span>
 </div>
 <div class="overlay" id="overlay"></div>
+
+<!-- Disposed Stocks Modal (expired + out of stock batches) -->
+<div class="modal-backdrop" id="disposedModal">
+  <div class="modal modal-xl">
+    <button class="modal-close" id="closeDisposed" title="Close">&times;</button>
+    <div class="ps-head">
+      <div class="ps-title">
+        <h3>Disposed Stocks</h3>
+        <div class="modal-sub">Expired and out of stock batches. Click a row to view its details.</div>
+      </div>
+    </div>
+
+    <div class="disposed-tabs" id="disposedTabs" role="tablist">
+      <button class="disposed-tab active" type="button" role="tab" aria-selected="true" data-panel="dspExpiredPanel">
+        Expired <span class="pill danger" id="dspExpiredCount">0</span>
+      </button>
+      <button class="disposed-tab" type="button" role="tab" aria-selected="false" data-panel="dspOutPanel">
+        Out of Stock <span class="pill warning" id="dspOutCount">0</span>
+      </button>
+    </div>
+
+    <div class="disposed-section" id="dspExpiredPanel" role="tabpanel">
+      <div class="table-wrap ps-table-wrap">
+        <table>
+          <thead>
+            <tr>
+            <th>Stock No.</th>
+            <th>Product</th>
+            <th>Supplier</th>
+            <th>Qty (units)</th>
+            <th>Expiry Date</th>
+            </tr>
+          </thead>
+          <tbody id="dspExpiredBody"></tbody>
+        </table>
+        <div class="pick-empty" id="dspExpiredEmpty" style="display:none;"></div>
+      </div>
+    </div>
+
+    <div class="disposed-section" id="dspOutPanel" role="tabpanel" hidden>
+      <div class="table-wrap ps-table-wrap">
+        <table>
+          <thead>
+            <tr>
+            <th>Stock No.</th>
+            <th>Product</th>
+            <th>Supplier</th>
+            <th>Expiry Date</th>
+            <th>Date Added</th>
+            </tr>
+          </thead>
+          <tbody id="dspOutBody"></tbody>
+        </table>
+        <div class="pick-empty" id="dspOutEmpty" style="display:none;"></div>
+      </div>
+    </div>
+  </div>
+</div>
 
 <!-- Product Stocks Modal (opened from "View Stocks") -->
 <div class="modal-backdrop" id="productStocksModal">
@@ -1366,8 +1434,6 @@ tbody tr:last-child td { border-bottom: none; }
         <option value="Active">Active</option>
         <option value="Inactive">Inactive</option>
         <option value="Low Stock">Low Stock</option>
-        <option value="Out of Stock">Out of Stock</option>
-        <option value="Expired">Expired</option>
       </select>
       <button class="btn-sm primary" id="psAddBtn" type="button">+ Add Stock</button>
     </div>
@@ -1668,8 +1734,6 @@ tbody tr:last-child td { border-bottom: none; }
           <option value="In Stock">In Stock</option>
           <option value="Out of Stock">Out of Stock</option>
           <option value="Low Stock">Low Stock</option>
-          <option value="Expiring Soon">Expiring Soon</option>
-          <option value="Expired">Has Expired Batch</option>
         </select>
       </div>
     </div>
@@ -1696,6 +1760,10 @@ tbody tr:last-child td { border-bottom: none; }
       <div class="pager-info" id="pagerInfo"></div>
       <div class="pager-controls" id="pagerControls"></div>
     </div>
+  </div>
+
+  <div class="disposed-bar">
+    <button class="btn-sm" type="button" id="disposedBtn">Disposed</button>
   </div>
 
 </main>
@@ -1761,8 +1829,8 @@ let currentPage = 1;
 // Batches with this many units or fewer count as "Low Stock" in the status filter.
 const LOW_STOCK_THRESHOLD = 10;
 
-// Batches expiring within this many days count as "Expiring Soon" in the status
-// filter. Keep in sync with AdminNotificationsController::EXPIRING_DAYS.
+// Batches expiring within this many days count as "Expiring Soon" in the summary
+// card. Keep in sync with AdminNotificationsController::EXPIRING_DAYS.
 const EXPIRING_DAYS = 10;
 
 function isExpiringSoon(b) {
@@ -1818,6 +1886,7 @@ function applyServerData(data) {
   if (data.products) products = data.products;
   renderTable();
   if (psProductId !== null) renderStocksModal();
+  renderDisposed();
 }
 
 function productThumb(p, cls = "pick-thumb") {
@@ -1838,8 +1907,10 @@ function renderTable() {
     byProduct.get(b.product_id).push(b);
   });
 
-  // Total quantity = sum of ALL the product's batches (any status).
-  const totalQty = id => (byProduct.get(id) || []).reduce((s, b) => s + b.quantity, 0);
+  // Total quantity = safe stock only: every batch that has not expired (active or inactive).
+  const totalQty = id => (byProduct.get(id) || [])
+    .filter(b => b.status !== "Expired")
+    .reduce((s, b) => s + b.quantity, 0);
 
   const filtered = products.filter(p => {
     const matchS = !search
@@ -1849,13 +1920,10 @@ function renderTable() {
     if (!matchS) return false;
     if (!filter) return true;
 
-    const own = byProduct.get(p.id) || [];
     switch (filter) {
       case "In Stock":      return p.status === "In Stock";
       case "Out of Stock":  return p.status === "Out of Stock";
       case "Low Stock":     return totalQty(p.id) > 0 && totalQty(p.id) <= LOW_STOCK_THRESHOLD;
-      case "Expiring Soon": return own.some(isExpiringSoon);
-      case "Expired":       return own.some(b => b.status === "Expired");
       default:              return true;
     }
   });
@@ -2258,6 +2326,7 @@ document.addEventListener("keydown", e => {
   else if (isOpen("stockDetailsModal")) closeStockDetails();
   else if (isOpen("addStockModal")) return;
   else if (isOpen("productStocksModal")) closeProductStocks();
+  else if (isOpen("disposedModal")) closeDisposed();
 });
 
 // ── Search / Filter ────────────────────────────────────────────────────────
@@ -2293,7 +2362,8 @@ function renderStocksModal() {
   document.getElementById("psThumb").innerHTML = productThumb(p);
   document.getElementById("psTitle").textContent = p.name;
 
-  const own = batches.filter(b => b.product_id === p.id);
+  // Only in-stock batches; expired and out of stock ones are in the Disposed modal.
+  const own = batches.filter(b => b.product_id === p.id && b.status !== "Expired" && b.status !== "Out of Stock");
   const sub = [p.generic_name, p.form].filter(Boolean).join(" · ");
   document.getElementById("psSub").textContent =
     `${sub ? sub + " · " : ""}${own.length} batch${own.length === 1 ? "" : "es"}` +
@@ -2317,7 +2387,7 @@ function renderStocksModal() {
     empty.style.display = "block";
     empty.innerHTML = own.length
       ? "No batches match your search."
-      : "This product has no stock batches yet. Click <strong>+ Add Stock</strong> to create one.";
+      : "This product has no in-stock batches. Click <strong>+ Add Stock</strong> to create one.";
     return;
   }
   empty.style.display = "none";
@@ -2369,6 +2439,59 @@ document.getElementById("psAddBtn").addEventListener("click", () => {
 document.getElementById("closeProductStocks").addEventListener("click", closeProductStocks);
 document.getElementById("productStocksModal").addEventListener("click", e => { if (e.target === e.currentTarget) closeProductStocks(); });
 
+// ── Disposed modal (expired + out of stock batches) ───────────────────────
+// Each batch has one status, and "Expired" wins over "Out of Stock",
+// so a batch never shows up in both lists.
+function renderDisposedList(prefix, status, cells, emptyText) {
+  const rows = batches.filter(b => b.status === status);
+  document.getElementById(prefix + "Count").textContent = rows.length;
+  document.getElementById(prefix + "Body").innerHTML = rows.map(b => `
+    <tr class="stock-table-row" onclick="openStockDetails(${b.id})" title="View stock details">
+      <td><span class="stock-num">${escHtml(b.stock_no)}</span></td>
+      <td><div class="prod-name">${escHtml(b.medicine)}</div></td>
+      <td style="font-size:12px;color:var(--muted);">${escHtml(b.supplier) || "—"}</td>
+      ${cells(b)}
+    </tr>`).join("");
+  const empty = document.getElementById(prefix + "Empty");
+  empty.textContent = emptyText;
+  empty.style.display = rows.length ? "none" : "block";
+}
+
+function renderDisposed() {
+  const muted = v => `<td style="font-size:12px;color:var(--muted);">${v}</td>`;
+  renderDisposedList("dspExpired", "Expired",
+    b => `<td>${b.quantity.toLocaleString()}</td>` + muted(fmtDate(b.expiry_date)),
+    "No expired stocks.");
+  renderDisposedList("dspOut", "Out of Stock",
+    b => muted(fmtDate(b.expiry_date)) + muted(fmtDate(b.added)),
+    "No out of stock batches.");
+}
+
+function showDisposedTab(panelId) {
+  document.querySelectorAll("#disposedTabs .disposed-tab").forEach(tab => {
+    const on = tab.dataset.panel === panelId;
+    tab.classList.toggle("active", on);
+    tab.setAttribute("aria-selected", on);
+    document.getElementById(tab.dataset.panel).hidden = !on;
+  });
+}
+document.getElementById("disposedTabs").addEventListener("click", e => {
+  const tab = e.target.closest(".disposed-tab");
+  if (tab) showDisposedTab(tab.dataset.panel);
+});
+
+function closeDisposed() {
+  document.getElementById("disposedModal").classList.remove("open");
+}
+
+document.getElementById("disposedBtn").addEventListener("click", () => {
+  renderDisposed();
+  showDisposedTab("dspExpiredPanel");
+  document.getElementById("disposedModal").classList.add("open");
+});
+document.getElementById("closeDisposed").addEventListener("click", closeDisposed);
+document.getElementById("disposedModal").addEventListener("click", e => { if (e.target === e.currentTarget) closeDisposed(); });
+
 // ── Init ───────────────────────────────────────────────────────────────────
 // Deep link from the dashboard: /admin/stocks?status=low-stock
 (function applyStatusFromUrl() {
@@ -2377,8 +2500,6 @@ document.getElementById("productStocksModal").addEventListener("click", e => { i
   const map = {
     "low-stock": "Low Stock",
     "out-of-stock": "Out of Stock",
-    "expired": "Expired",
-    "expiring-soon": "Expiring Soon",
     "active": "In Stock",
     "inactive": "",
     "all": ""

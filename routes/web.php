@@ -16,6 +16,8 @@ use App\Http\Controllers\AuthController;
 use App\Http\Controllers\CartController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\OrderController;
+use App\Http\Controllers\OtpController;
+use App\Http\Controllers\PasswordResetController;
 use App\Http\Controllers\ProductController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\StaffController;
@@ -69,9 +71,11 @@ Route::middleware('auth')->group(function () {
     Route::post('/order/buy-now',  [OrderController::class, 'reviewBuyNow'])->name('order.buyNow');
     Route::post('/order/checkout', [OrderController::class, 'reviewCheckout'])->name('order.checkout');
     Route::get('/orders',          [OrderController::class, 'index'])->name('order.myorders');
+    Route::get('/orders/live',     [OrderController::class, 'live'])->middleware('throttle:120,1')->name('order.live');
     Route::post('/orders',         [OrderController::class, 'store'])->name('order.store');
     Route::post('/order/review/discard', [OrderController::class, 'discardReview'])->name('order.review.discard');
     Route::get('/orders/{order}/track', [OrderController::class, 'track'])->name('order.track');
+    Route::get('/orders/{order}/track/live', [OrderController::class, 'trackLive'])->middleware('throttle:120,1')->name('order.track.live');
     Route::put('/orders/{order}/cancel', [OrderController::class, 'cancel'])->name('order.cancel');
     Route::post('/orders/{order}/proof-of-payment', [OrderController::class, 'uploadProofOfPayment'])->name('order.proof.upload');
     Route::post('/orders/items/{orderItem}/prescription', [OrderController::class, 'uploadPrescription'])->name('order.prescription.upload');
@@ -81,6 +85,16 @@ Route::middleware('auth')->group(function () {
 Route::middleware('guest')->group(function () {
     Route::post('/login',    [AuthController::class, 'login'])->name('login');
     Route::post('/register', [AuthController::class, 'register'])->name('register');
+
+    // OTP verification after registration (AJAX, JSON)
+    Route::post('/otp/verify', [OtpController::class, 'verify'])->middleware('throttle:10,1')->name('otp.verify');
+    Route::post('/otp/resend', [OtpController::class, 'resend'])->middleware('throttle:5,10')->name('otp.resend');
+
+    // Forgot password: phone -> OTP SMS -> enter code -> choose new password (AJAX, JSON)
+    Route::post('/forgot-password/send',   [PasswordResetController::class, 'sendCode'])  ->middleware('throttle:5,10')->name('forgot.send');
+    Route::post('/forgot-password/resend', [PasswordResetController::class, 'resend'])    ->middleware('throttle:5,10')->name('forgot.resend');
+    Route::post('/forgot-password/verify', [PasswordResetController::class, 'verifyCode'])->middleware('throttle:10,1')->name('forgot.verify');
+    Route::post('/forgot-password/reset',  [PasswordResetController::class, 'reset'])     ->middleware('throttle:10,1')->name('forgot.reset');
 });
 
 Route::post('/logout', [AuthController::class, 'logout'])
@@ -180,6 +194,7 @@ Route::prefix('admin')->name('admin.')->middleware(LogAdminActivity::class)->gro
         Route::get('/orders', [AdminController::class, 'orders'])->name('orders');
         // ── Orders (AdminOrdersController) ───────────────────────────────
         Route::get('/orders/data', [AdminOrdersController::class, 'data'])->name('orders.data');
+        Route::get('/orders/signature', [AdminOrdersController::class, 'signature'])->name('orders.signature');
         Route::get('/orders/products', [AdminOrdersController::class, 'products'])->name('orders.products');
         Route::get('/orders/customers', [AdminOrdersController::class, 'customers'])->name('orders.customers');
         // Add Order modal: does this phone number already belong to an account?
@@ -347,6 +362,7 @@ Route::prefix('staff')->name('staff.')->middleware(LogStaffActivity::class)->gro
         // 'data' is registered before the {order} wildcard routes.
         Route::get('/orders', [StaffOrdersController::class, 'index'])->name('orders');
         Route::get('/orders/data', [StaffOrdersController::class, 'data'])->name('orders.data');
+        Route::get('/orders/signature', [StaffOrdersController::class, 'signature'])->name('orders.signature');
         Route::get('/orders/products', [StaffOrdersController::class, 'products'])->name('orders.products');
         Route::get('/orders/customers', [StaffOrdersController::class, 'customers'])->name('orders.customers');
         // Add Order modal: does this phone number already belong to an account?

@@ -10,10 +10,13 @@ use App\Models\PaymentAccount;
 use App\Models\Product;
 use App\Models\Setting;
 use App\Services\OrderService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\View\View;
@@ -136,6 +139,70 @@ class OrderController extends Controller
             'orders'     => $orders,
             'paymentAccounts' => $paymentAccounts,
             'review'     => $this->buildReviewFromSession(),
+            'receiptData'   => $this->receiptData($orders),
+            'liveSignature' => Order::signatureFor($orders),
+        ]);
+    }
+
+    /**
+     * Auto-refresh endpoint for My Orders. The page polls this with the
+     * signature it last saw: if nothing changed we answer with a tiny
+     * `changed: false`, otherwise we send each order's re-rendered card
+     * (plus the receipt data) so the page can swap in just what changed.
+     */
+    public function live(Request $request): JsonResponse
+    {
+        $user = Auth::user();
+
+        // Same sweep as index(), so a 5-hour pickup expiry shows up live too.
+        $this->orderService->autoExpireReadyOrders($user->id);
+
+        $orders = Order::where('user_id', $user->id)
+            ->with(['items.product'])
+            ->latest()
+            ->get();
+
+        $signature = Order::signatureFor($orders);
+
+        if ($request->query('sig') === $signature) {
+            return response()->json(['changed' => false])->header('Cache-Control', 'no-store');
+        }
+
+        return response()->json([
+            'changed'   => true,
+            'signature' => $signature,
+            'count'     => $orders->count(),
+            'orders'    => $orders->map(fn (Order $o) => [
+                'id'   => $o->id,
+                'sig'  => $o->liveSignature(),
+                'html' => view('partials.order-card', ['order' => $o])->render(),
+            ])->values(),
+            'receipts'  => $this->receiptData($orders),
+        ])->header('Cache-Control', 'no-store');
+    }
+
+    /** Receipt modal data for every picked-up order, keyed by order id. */
+    private function receiptData(Collection $orders): Collection
+    {
+        return $orders->where('status', 'picked_up')->mapWithKeys(fn (Order $o) => [
+            $o->id => [
+                'orderNumber' => $o->order_number,
+                'placed'      => $o->created_at->format('M j, Y g:i A'),
+                'pickedUp'    => optional($o->picked_up_at)->format('M j, Y g:i A'),
+                'method'      => $o->isOnlinePayment() ? 'App' : 'Cash',
+                'online'      => $o->isOnlinePayment(),
+                'total'       => (float) $o->total,
+                'payment'     => $o->hasPayment() ? (float) $o->payment : null,
+                'change'      => $o->change(),
+                'proof'       => $o->hasProofOfPayment() ? asset($o->proof_of_payment) : null,
+                'items'       => $o->items->map(fn (OrderItem $i) => [
+                    'name'  => $i->product->name ?? 'Product no longer available',
+                    'code'  => $i->product->code_name ?? null,
+                    'qty'   => (int) $i->quantity,
+                    'price' => (float) $i->unit_price,
+                    'sub'   => (float) $i->subtotal,
+                ])->values(),
+            ],
         ]);
     }
 
@@ -156,13 +223,18 @@ class OrderController extends Controller
 
         $user = Auth::user();
 
-        // Payment method is picked in the review panel. Proof of payment is
-        // NOT collected here — it's uploaded later, once the order is confirmed.
+        // Payment method is picked in the review panel. For "app" the proof of
+        // payment must be attached to this request, i.e. uploaded BEFORE the
+        // customer clicks "Place Order".
         $validatedPayment = $request->validate([
-            'payment_method' => ['required', 'in:cash,app'],
+            'payment_method'   => ['required', 'in:cash,app'],
+            'proof_of_payment' => ['exclude_unless:payment_method,app', 'required', 'file', 'mimes:jpg,jpeg,png,pdf', 'max:5120'],
         ], [
-            'payment_method.required' => 'Please choose a payment method.',
-            'payment_method.in'       => 'Please choose either Cash or App as your payment method.',
+            'payment_method.required'   => 'Please choose a payment method.',
+            'payment_method.in'         => 'Please choose either Cash or App as your payment method.',
+            'proof_of_payment.required' => 'Please upload your proof of payment before placing the order.',
+            'proof_of_payment.mimes'    => 'The proof of payment must be a JPG, PNG, or PDF file.',
+            'proof_of_payment.max'      => 'The proof of payment must not exceed 5 MB.',
         ]);
 
         // Rx items must have their prescription attached to *this* request —
@@ -232,6 +304,9 @@ class OrderController extends Controller
                     'order_number' => Order::generateOrderNumber(),
                     'status'         => 'pending',
                     'payment_method' => $validatedPayment['payment_method'],
+                    'proof_of_payment' => $validatedPayment['payment_method'] === 'app'
+                        ? 'storage/' . $request->file('proof_of_payment')->store('proofs', 'public')
+                        : null,
                     'subtotal'     => $subtotal,
                     // No delivery fee / tax modeled yet, so total == subtotal for now.
                     'total'        => $subtotal,
@@ -343,8 +418,9 @@ class OrderController extends Controller
     }
 
     /**
-     * Upload (or replace) proof of payment for an "app" order. Only allowed
-     * once the pharmacy has confirmed the order (status: confirmed).
+     * Replace the proof of payment on an "app" order (the first one is
+     * uploaded in the review panel before the order is placed). Allowed while
+     * the order is pending or confirmed, e.g. to fix a wrong screenshot.
      */
     public function uploadProofOfPayment(Request $request, Order $order): RedirectResponse
     {
@@ -359,7 +435,7 @@ class OrderController extends Controller
 
         if (! $order->canUploadProofOfPayment()) {
             return redirect()->route('order.myorders')
-                ->with('error', 'You can upload proof of payment only after the pharmacy has confirmed your order.');
+                ->with('error', 'Proof of payment can no longer be uploaded for this order.');
         }
 
         $request->validateWithBag('proof_' . $order->id, [
@@ -402,21 +478,73 @@ class OrderController extends Controller
 
         $order->load(['items.product']);
 
-        // Ready orders are held for 5 hours (the same window
-        // OrderService::autoExpireReadyOrders() enforces), so show the cut-off.
-        $pickupDeadline = null;
-
-        // App-paid orders have no pickup timer, so no deadline is shown.
-        if ($order->status === 'ready' && $order->hasPickupTimer()) {
-            $pickupDeadline = ($order->ready_at ?? $order->updated_at)->copy()->addHours(5);
-        }
-
         return view('trackorder', [
             'order'          => $order,
-            'pickupDeadline' => $pickupDeadline,
+            'pickupDeadline' => $this->pickupDeadlineFor($order),
+            'liveSignature'  => $order->liveSignature(),
             'settings'       => Setting::allAsArray(),
             'categories'     => Category::active()->orderBy('sort_order')->get(),
         ]);
+    }
+
+    /**
+     * Auto-refresh endpoint for the Track Order page. The page polls this with
+     * the signature it last saw: if nothing changed we answer with a tiny
+     * `changed: false`; otherwise we send the re-rendered status/progress/
+     * timeline/items markup so the page can swap it in without a reload.
+     * If the order was cancelled (or its pickup window expired) meanwhile,
+     * we tell the page where to go instead, same as track() would.
+     */
+    public function trackLive(Request $request, Order $order): JsonResponse
+    {
+        if ($order->user_id !== Auth::id()) {
+            abort(403);
+        }
+
+        // Same sweep as index()/live(), so a 5-hour pickup expiry shows up live too.
+        $this->orderService->autoExpireReadyOrders(Auth::id());
+
+        $order->refresh()->load(['items.product']);
+
+        $signature = $order->liveSignature();
+
+        if ($order->status === 'cancelled') {
+            return response()->json([
+                'changed'  => true,
+                'redirect' => route('order.myorders'),
+            ])->header('Cache-Control', 'no-store');
+        }
+
+        if ($request->query('sig') === $signature) {
+            return response()->json(['changed' => false])->header('Cache-Control', 'no-store');
+        }
+
+        $data = [
+            'order'          => $order,
+            'pickupDeadline' => $this->pickupDeadlineFor($order),
+            'settings'       => Setting::allAsArray(),
+        ];
+
+        return response()->json([
+            'changed'   => true,
+            'signature' => $signature,
+            'top'       => view('partials.track-live', $data + ['part' => 'top'])->render(),
+            'body'      => view('partials.track-live', $data + ['part' => 'body'])->render(),
+        ])->header('Cache-Control', 'no-store');
+    }
+
+    /**
+     * Ready orders are held for 5 hours (the same window
+     * OrderService::autoExpireReadyOrders() enforces), so show the cut-off.
+     * App-paid orders have no pickup timer, so no deadline is shown.
+     */
+    private function pickupDeadlineFor(Order $order): ?Carbon
+    {
+        if ($order->status === 'ready' && $order->hasPickupTimer()) {
+            return ($order->ready_at ?? $order->updated_at)->copy()->addHours(5);
+        }
+
+        return null;
     }
 
     /**

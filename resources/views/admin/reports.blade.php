@@ -497,9 +497,9 @@ table.fit .pill > span { overflow:hidden; text-overflow:ellipsis; white-space:no
         <select id="salesCategory"><option value="">All Categories</option></select>
         <select id="salesBrand"><option value="">All Brands</option></select>
         <select id="sortSales" aria-label="Sort sales">
-          <option value="az">Sort: A-Z</option>
-          <option value="purchases">Sort: Most Total Purchases</option>
           <option value="sales">Sort: Highest Total Sales</option>
+          <option value="purchases">Sort: Most Total Purchases</option>
+          <option value="az">Sort: A-Z</option>
         </select>
       </div>
     </div>
@@ -779,10 +779,15 @@ function populateFilters() {
 const num = v => Number(v) || 0;
 const byName = (x, y) => String(x.name).localeCompare(String(y.name), undefined, { sensitivity:'base', numeric:true });
 
+/* Products that have not been sold yet (no completed/picked-up sale in the
+   selected period) are left out of both the Inventory and Sales tables. */
+const hasBeenSold = p => num(p.unitsPickedUp) > 0 || num(p.sales) > 0;
+
 function filteredRows(key) {
   const f = FILTERS[key];
   const q = f.search.value.trim().toLowerCase();
   const rows = productRows.filter(p =>
+    hasBeenSold(p) &&
     (!f.category.value || p.category === f.category.value) &&
     (!f.brand.value || p.brand === f.brand.value) &&
     (!q || `${p.name} ${p.category} ${p.brand}`.toLowerCase().includes(q))
@@ -793,6 +798,8 @@ function filteredRows(key) {
   else if (key === 'inv' && sort === 'low')       rows.sort((x, y) => num(x.qty) - num(y.qty) || byName(x, y));
   else if (key === 'sales' && sort === 'purchases') rows.sort((x, y) => num(y.totalPurchases) - num(x.totalPurchases) || byName(x, y));
   else if (key === 'sales' && sort === 'sales')   rows.sort((x, y) => num(y.sales) - num(x.sales) || byName(x, y));
+  else if (key === 'sales' && sort === 'az')      rows.sort(byName);
+  else if (key === 'sales')                       rows.sort((x, y) => num(y.sales) - num(x.sales) || byName(x, y)); // default: highest sales first
   else rows.sort(byName);
   return rows;
 }

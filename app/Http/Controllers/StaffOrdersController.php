@@ -13,9 +13,11 @@ use Illuminate\View\View;
  *
  * This is the same page the admin sees. Every order action delegates to
  * AdminOrdersController so the staff and admin screens always share one set
- * of business rules (manual order entry, payment/change, status transitions, 5-hour pickup expiry, stock release,
- * refund proof handling) and can never drift apart. Only the route/guard
- * (auth:staff) and the view (staffs.orders) differ.
+ * of business rules (kiosk-style manual order entry without prescription uploads,
+ * payment/change, status transitions, 5-hour pickup expiry, stock release,
+ * refund proof handling)
+ * and can never drift apart. Only the route/guard (auth:staff) and the view
+ * (staffs.orders) differ.
  *
  * This follows the same pattern StaffController uses for the dashboard charts.
  */
@@ -45,23 +47,38 @@ class StaffOrdersController extends Controller
 
     // ── Data feed (JSON) ─────────────────────────────────────────────────────
 
-    /** JSON feed for the table; also sweeps expired "For Pick Up" orders. */
+    /** JSON feed for the table (includes the live-update signature); also sweeps expired "For Pick Up" orders. */
     public function data(): JsonResponse
     {
         return $this->admin()->data();
     }
 
+    /**
+     * Tiny "did anything change?" probe polled every few seconds by the page.
+     * The table is only reloaded (data()) when this value differs from the
+     * last one seen, so new orders appear live without a page refresh.
+     */
+    public function signature(): JsonResponse
+    {
+        return $this->admin()->signature();
+    }
+
     // ── Manual order entry ("Add Order" button) ──────────────────────────────
 
-    /** Product picker feed for the Add Order modal (searchable product combobox). */
+    /**
+     * Product feed for the Add Order kiosk (searchable, paged grid of product
+     * cards with price, stock and prescription flag).
+     */
     public function products(): JsonResponse
     {
         return $this->admin()->products();
     }
 
     /**
-     * Registered-customer suggestions for the Add Order modal (typed first
-     * name → matching active customers; the password is never sent).
+     * Registered-customer suggestions. The kiosk modal no longer asks for a
+     * customer (manual orders always go under the default walk-in account),
+     * so the page doesn't call this any more; it is kept so the existing
+     * staff.orders.customers route keeps working.
      */
     public function customers(Request $request): JsonResponse
     {
@@ -69,8 +86,16 @@ class StaffOrdersController extends Controller
     }
 
     /**
-     * Record an already-finished walk-in sale as a COMPLETED order (uses the customer picked from
-     * the suggestions, else matches by email or creates them; deducts stock, stores uploads).
+     * Record an already-finished walk-in sale as a COMPLETED cash order.
+     *
+     * Request: `payment` (cash received), optional `order_date`, and
+     * `items[n][product_id|quantity]`. The order is recorded under the default
+     * walk-in account (registered automatically on first use); stock is
+     * deducted from the available batches, all in one transaction.
+     *
+     * Walk-in sale: prescription-only products need no upload here, because
+     * the staff member checks the customer's prescription in person (same rule
+     * as the admin screen, since this delegates to AdminOrdersController).
      */
     public function store(Request $request): JsonResponse
     {

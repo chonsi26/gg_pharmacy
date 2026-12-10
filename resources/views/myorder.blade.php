@@ -704,6 +704,8 @@
   .order-search.has-value .order-search-clear { display: flex; }
   @media (max-width: 560px) { .order-search { max-width: 100%; } }
   .order-card.is-hidden { display: none; }
+  @keyframes orderFlash { from { box-shadow: 0 0 0 3px rgba(192,26,26,.35); } to { box-shadow: 0 0 0 0 rgba(192,26,26,0); } }
+  .order-card.just-updated { animation: orderFlash 1.6s ease-out; }
   .filter-empty { display: none; text-align: center; padding: 50px 20px; color: var(--gray); background: #fff; border: 1px solid #d5d8dc; border-radius: 4px; }
   .filter-empty.show { display: block; }
   .filter-empty i { font-size: 34px; color: var(--border); margin-bottom: 12px; display: block; }
@@ -944,9 +946,8 @@
           </div>
         @endforeach
 
-        {{-- Payment method — chosen here, before the order is placed. Proof of
-             payment (for "app") can only be uploaded later, once the pharmacy
-             has confirmed the order. --}}
+        {{-- Payment method — chosen here, before the order is placed. For "app" the
+             proof of payment must be uploaded here, before clicking Place Order. --}}
         @php $selectedPayment = old('payment_method', 'cash'); @endphp
         <div class="pay-box">
           <div class="pay-box-title"><i class="fas fa-wallet" style="color:#6b7280;"></i> Payment Method</div>
@@ -967,7 +968,15 @@
             </label>
           </div>
           <div class="pay-note" id="payAppNote" style="{{ $selectedPayment === 'app' ? '' : 'display:none;' }}">
-            <i class="fas fa-info-circle"></i> You'll be able to upload your proof of payment here in My Orders once the pharmacy confirms your order.
+            <div style="margin-bottom:8px;">
+              <i class="fas fa-info-circle"></i> Send your payment through the app first (see
+              <a href="#" class="pay-accounts-link" style="margin-left:0;" onclick="openPaymentAccounts(); return false;">Payment Accounts</a>),
+              then upload your proof of payment below before placing the order.
+            </div>
+            <input type="file" name="proof_of_payment" id="proofOfPaymentInput" accept=".jpg,.jpeg,.png,.pdf" {{ $selectedPayment === 'app' ? 'required' : '' }}>
+            @error('proof_of_payment')
+              <div class="pay-error">{{ $message }}</div>
+            @enderror
           </div>
           @error('payment_method')
             <div class="pay-error">{{ $message }}</div>
@@ -996,6 +1005,12 @@
   {{-- ═══════════════════════════════════════════════════════════════════
        ORDER HISTORY
        ═══════════════════════════════════════════════════════════════════ --}}
+  {{-- Auto-refresh config: the script at the bottom polls this URL for changes. --}}
+  <div id="ordersLive" hidden
+       data-url="{{ route('order.live') }}"
+       data-sig="{{ $liveSignature }}"
+       data-count="{{ $orders->count() }}"></div>
+
   @if($orders->isEmpty())
 
     <div class="empty-orders">
@@ -1044,137 +1059,11 @@
       <p id="filterEmptyText">No orders with this status.</p>
     </div>
 
-    @foreach($orders as $order)
-      <div class="order-card" data-status="{{ $order->status }}"
-           data-products="{{ mb_strtolower($order->items->map(fn ($i) => $i->product->name ?? '')->filter()->implode(' | ')) }}">
-        <div class="order-card-head">
-          <div>
-            <div class="order-number">{{ $order->order_number }}</div>
-            <div class="order-date">Placed {{ $order->created_at->format('M j, Y g:i A') }}</div>
-          </div>
-          <span class="status-pill status-{{ $order->status }}">{{ str_replace('_', ' ', $order->status) }}</span>
-        </div>
-
-        <div class="order-card-body">
-          <div class="otable-head">
-            <span class="col-product">Product</span>
-            <span class="col-price">Unit Price</span>
-            <span class="col-qty">Quantity</span>
-            <span class="col-sub">Item Subtotal</span>
-          </div>
-
-          @foreach($order->items as $item)
-            @php $product = $item->product; @endphp
-            <div class="order-item-row">
-              <div class="order-item-product">
-                @if($product)
-                  <img src="{{ asset('storage/' . $product->image) }}" alt="{{ $product->name }}">
-                @endif
-                <div class="order-item-info">
-                  <div class="order-item-name">{{ $product->name ?? 'Product no longer available' }}</div>
-                  @if($product && $product->code_name)<div class="code-name">{{ $product->code_name }}</div>@endif
-
-                  @if($item->requiresPrescription())
-                    @if($item->prescription_file)
-                      <div class="rx-uploaded"><i class="fas fa-check-circle"></i> Prescription uploaded &nbsp;·&nbsp; <a href="{{ asset($item->prescription_file) }}" target="_blank" style="text-decoration:underline;">View</a></div>
-                    @elseif(!$order->isTerminal())
-                      <div class="rx-box">
-                        <div class="rx-label"><i class="fas fa-prescription"></i> Prescription required for this item</div>
-                        <form action="{{ route('order.prescription.upload', $item) }}" method="POST" enctype="multipart/form-data">
-                          @csrf
-                          <input type="file" name="prescription" accept=".jpg,.jpeg,.png,.pdf" required>
-                          <button type="submit" class="rx-upload-btn">Upload</button>
-                        </form>
-                      </div>
-                    @else
-                      <div class="rx-box"><span style="color:var(--gray);font-size:12px;">Prescription was not uploaded before this order was closed.</span></div>
-                    @endif
-                  @endif
-                </div>
-              </div>
-              <div class="order-item-price">₱{{ number_format($item->unit_price, 2) }}</div>
-              <div class="order-item-qty">{{ $item->quantity }}</div>
-              <div class="order-item-sub">₱{{ number_format($item->subtotal, 2) }}</div>
-            </div>
-          @endforeach
-        </div>
-
-        {{-- Payment method + proof of payment. Proof can only be uploaded while
-             the order is "confirmed". --}}
-        <div class="order-pay">
-          <div class="order-pay-row">
-            <span class="order-pay-label">Payment:</span>
-            @if($order->isOnlinePayment())
-              <span class="pay-pill app"><i class="fas fa-mobile-alt"></i> App</span>
-              @if($order->status === 'confirmed')
-                <a href="#" class="pay-accounts-link" onclick="openPaymentAccounts(); return false;">Payment Accounts</a>
-              @endif
-            @else
-              <span class="pay-pill cash"><i class="fas fa-money-bill-wave"></i> Cash</span>
-            @endif
-          </div>
-
-          @if($order->isOnlinePayment())
-            @if($order->canUploadProofOfPayment())
-              <div class="proof-box">
-                <div class="proof-label"><i class="fas fa-receipt"></i> {{ $order->hasProofOfPayment() ? 'Replace your proof of payment' : 'Your order is confirmed — upload your proof of payment' }}</div>
-                @if($order->hasProofOfPayment())
-                  <div class="proof-uploaded" style="margin-bottom:8px;"><i class="fas fa-check-circle"></i> Proof uploaded &nbsp;·&nbsp; <a href="{{ asset($order->proof_of_payment) }}" target="_blank" style="text-decoration:underline;">View</a></div>
-                @endif
-                <form action="{{ route('order.proof.upload', $order) }}" method="POST" enctype="multipart/form-data">
-                  @csrf
-                  <input type="file" name="proof_of_payment" accept=".jpg,.jpeg,.png,.pdf" required>
-                  <button type="submit" class="proof-upload-btn">Upload</button>
-                </form>
-                @if($errors->getBag('proof_' . $order->id)->has('proof_of_payment'))
-                  <div class="proof-error">{{ $errors->getBag('proof_' . $order->id)->first('proof_of_payment') }}</div>
-                @endif
-              </div>
-            @elseif($order->hasProofOfPayment())
-              <div class="proof-uploaded"><i class="fas fa-check-circle"></i> Proof of payment uploaded &nbsp;·&nbsp; <a href="{{ asset($order->proof_of_payment) }}" target="_blank" style="text-decoration:underline;">View</a></div>
-            @elseif($order->status === 'pending')
-              <div class="proof-hint"><i class="fas fa-hourglass-half"></i> You can upload your proof of payment once the pharmacy confirms this order.</div>
-            @elseif($order->status !== 'cancelled')
-              <div class="proof-hint">No proof of payment was uploaded for this order.</div>
-            @endif
-
-            {{-- Cancelled after paying online and the pharmacy has already refunded --}}
-            @if($order->status === 'cancelled' && $order->hasProofOfRefund())
-              <div class="proof-uploaded"><i class="fas fa-check-circle"></i> Your refund has been sent &nbsp;·&nbsp;
-                <a href="{{ asset($order->proof_of_refund) }}" target="_blank" rel="noopener" style="text-decoration:underline;">View</a>
-              </div>
-            @endif
-          @endif
-        </div>
-
-        <div class="order-card-foot">
-          <div>
-            <div class="order-total">Total: ₱{{ number_format($order->total, 2) }}</div>
-            @if($order->status === 'cancelled' && $order->cancellation_reason)
-              <div class="cancel-reason">Reason: {{ $order->cancellation_reason }}</div>
-            @endif
-          </div>
-
-          <div class="order-card-actions">
-            @if($order->status === 'picked_up')
-              <button type="button" class="order-receipt-btn" onclick="openReceipt({{ $order->id }})"><i class="fas fa-receipt"></i> View Receipt</button>
-            @endif
-
-            @if($order->status === 'ready')
-              <a href="{{ route('order.track', $order) }}" class="order-track-btn"><i class="fas fa-map-marked-alt"></i> Track Order</a>
-            @endif
-
-            @if($order->isCancellable())
-              <form action="{{ route('order.cancel', $order) }}" method="POST" onsubmit="return confirm('Cancel this order? This cannot be undone.');">
-                @csrf
-                @method('PUT')
-                <button type="submit" class="order-cancel-btn"><i class="fas fa-times"></i> Cancel Order</button>
-              </form>
-            @endif
-          </div>
-        </div>
-      </div>
-    @endforeach
+    <div id="orderList">
+      @foreach($orders as $order)
+        @include('partials.order-card', ['order' => $order])
+      @endforeach
+    </div>
 
   @endif
 
@@ -1562,26 +1451,6 @@
 
 {{-- ═══════════ RECEIPT MODAL (picked-up orders) — same layout as the admin receipt ═══════════ --}}
 @php
-  $receiptData = $orders->where('status', 'picked_up')->mapWithKeys(function ($o) {
-      return [$o->id => [
-          'orderNumber' => $o->order_number,
-          'placed'      => $o->created_at->format('M j, Y g:i A'),
-          'pickedUp'    => optional($o->picked_up_at)->format('M j, Y g:i A'),
-          'method'      => $o->isOnlinePayment() ? 'App' : 'Cash',
-          'online'      => $o->isOnlinePayment(),
-          'total'       => (float) $o->total,
-          'payment'     => $o->hasPayment() ? (float) $o->payment : null,
-          'change'      => $o->change(),
-          'proof'       => $o->hasProofOfPayment() ? asset($o->proof_of_payment) : null,
-          'items'       => $o->items->map(fn ($i) => [
-              'name'  => $i->product->name ?? 'Product no longer available',
-              'code'  => $i->product->code_name ?? null,
-              'qty'   => (int) $i->quantity,
-              'price' => (float) $i->unit_price,
-              'sub'   => (float) $i->subtotal,
-          ])->values(),
-      ]];
-  });
   $receiptCustomer = Auth::user() ? Auth::user()->full_name : '';
 @endphp
 <div class="rcpt-overlay" id="receiptModal">
@@ -1633,7 +1502,7 @@
 
 <script>
 (function () {
-  const RECEIPTS  = @json($receiptData);
+  let   RECEIPTS  = @json($receiptData);
   const CUSTOMER  = @json($receiptCustomer);
   const modal     = document.getElementById('receiptModal');
   const peso      = n => '₱' + Number(n).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -1700,6 +1569,9 @@
 
     modal.classList.add('open');
   };
+
+  // Called by the live order refresh so newly picked-up orders can open a receipt.
+  window.setReceipts = function (r) { RECEIPTS = r || {}; };
 
   window.closeReceipt = function () { modal.classList.remove('open'); };
   modal.addEventListener('click', e => { if (e.target === modal) closeReceipt(); });
@@ -2151,7 +2023,7 @@
   (function () {
     const tabs = document.querySelectorAll('#statusTabs .status-tab');
     if (!tabs.length) return;
-    const cards     = document.querySelectorAll('.order-card[data-status]');
+    const getCards  = () => document.querySelectorAll('.order-card[data-status]');
     const empty     = document.getElementById('filterEmpty');
     const emptyText = document.getElementById('filterEmptyText');
     const input     = document.getElementById('orderSearchInput');
@@ -2172,7 +2044,7 @@
       const counts = {};
       let visible = 0;
 
-      cards.forEach(card => {
+      getCards().forEach(card => {
         const status  = card.dataset.status;
         const inQuery = matchesQuery(card);
         if (inQuery) {
@@ -2228,18 +2100,22 @@
     const initial = location.hash.replace('#', '');
     if (initial && document.querySelector('#statusTabs [data-status="' + initial + '"]')) currentStatus = initial;
     render();
+    window.refreshOrderFilters = render;   // re-run after the live refresh swaps cards
   })();
 
-  // ── Payment method: show the "proof comes later" note when App is chosen ───
+  // ── Payment method: show the proof-of-payment upload when App is chosen ───
   (function () {
-    const note = document.getElementById('payAppNote');
+    const note  = document.getElementById('payAppNote');
+    const proof = document.getElementById('proofOfPaymentInput');
     if (!note) return;
-    document.querySelectorAll('input[name="payment_method"]').forEach(radio => {
-      radio.addEventListener('change', () => {
-        const chosen = document.querySelector('input[name="payment_method"]:checked');
-        note.style.display = chosen && chosen.value === 'app' ? '' : 'none';
-      });
-    });
+    const sync = () => {
+      const chosen = document.querySelector('input[name="payment_method"]:checked');
+      const isApp  = !!chosen && chosen.value === 'app';
+      note.style.display = isApp ? '' : 'none';
+      // Proof is mandatory for App payments only; clear it if they switch back to Cash.
+      if (proof) { proof.required = isApp; if (!isApp) proof.value = ''; }
+    };
+    document.querySelectorAll('input[name="payment_method"]').forEach(radio => radio.addEventListener('change', sync));
   })();
 
   document.querySelectorAll('.qty-btn').forEach(btn => {
@@ -2265,6 +2141,102 @@
       })
       .catch(() => {});
   });
+</script>
+
+<script>
+// ── Live order updates ───────────────────────────────────────────────────
+// Polls /orders/live every few seconds. The server answers "changed: false"
+// when nothing is different; otherwise it sends the re-rendered cards and only
+// the cards that actually changed are swapped, so the status tab, search text
+// and scroll position are left alone.
+(function () {
+  const cfg = document.getElementById('ordersLive');
+  if (!cfg) return;
+
+  const POLL_MS   = 5000;
+  const url       = cfg.dataset.url;
+  const hadOrders = Number(cfg.dataset.count) > 0;
+  let sig = cfg.dataset.sig;
+  let inFlight = false, failures = 0, timer = null;
+
+  // Don't swap a card out from under someone who is mid-upload.
+  const isEditing = card => {
+    const a = document.activeElement;
+    if (a && card.contains(a) && a.matches('input, textarea, select')) return true;
+    return [...card.querySelectorAll('input[type="file"]')].some(i => i.files && i.files.length);
+  };
+
+  function apply(data) {
+    const list = document.getElementById('orderList');
+    if (!list) { location.reload(); return; }
+
+    let deferred = false;
+    const wanted = new Set(data.orders.map(o => String(o.id)));
+    list.querySelectorAll(':scope > .order-card').forEach(c => {
+      if (!wanted.has(c.dataset.orderId)) c.remove();
+    });
+
+    const place = (el, i) => {
+      const ref = list.children[i];
+      if (ref !== el) list.insertBefore(el, ref || null);
+    };
+
+    data.orders.forEach((o, i) => {
+      const card = list.querySelector(':scope > .order-card[data-order-id="' + o.id + '"]');
+
+      if (card && card.dataset.sig === o.sig) { place(card, i); return; }
+      if (card && isEditing(card))            { deferred = true; place(card, i); return; }
+
+      const tpl = document.createElement('template');
+      tpl.innerHTML = o.html.trim();
+      const fresh = tpl.content.firstElementChild;
+      fresh.classList.add('just-updated');
+      if (card) card.replaceWith(fresh);
+      place(fresh, i);
+    });
+
+    if (window.setReceipts) window.setReceipts(data.receipts);
+    if (window.refreshOrderFilters) window.refreshOrderFilters();   // tab counts + active filter/search
+
+    // If a card was skipped, keep the old signature so the next poll retries.
+    if (!deferred) sig = data.signature;
+  }
+
+  async function poll() {
+    if (inFlight || document.hidden) return;
+    inFlight = true;
+    try {
+      const res = await fetch(url + '?sig=' + encodeURIComponent(sig), {
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
+      });
+      if (res.status === 401 || res.status === 419) { stop(); return; }   // logged out
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+
+      const data = await res.json();
+      failures = 0;
+      if (!data.changed) return;
+
+      // First order ever appeared (or the last one vanished): the page layout
+      // differs between the empty state and the list, so just reload.
+      if ((data.count > 0) !== hadOrders) { location.reload(); return; }
+
+      apply(data);
+    } catch (e) {
+      if (++failures >= 5) stop();
+    } finally {
+      inFlight = false;
+    }
+  }
+
+  function start() { if (!timer) timer = setInterval(poll, POLL_MS); }
+  function stop()  { clearInterval(timer); timer = null; }
+
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
+  window.addEventListener('online', poll);
+  start();
+})();
 </script>
 
 <script>

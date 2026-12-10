@@ -53,7 +53,7 @@ class CartController extends Controller
     {
         $validated = $request->validate([
             'product_id' => ['required', 'integer', 'exists:products,id'],
-            'quantity'   => ['nullable', 'integer', 'min:1', 'max:99'],
+            'quantity'   => ['nullable', 'integer', 'min:1'],
         ]);
 
         $quantity = $validated['quantity'] ?? 1;
@@ -76,15 +76,50 @@ class CartController extends Controller
             ], 404);
         }
 
-        $cart = Cart::firstOrNew([
+        // ── Stock limit ──────────────────────────────────────────────────────
+        // The most a customer can ever hold is the product's total sellable
+        // stock. Count what's already in their cart so repeated adds can't
+        // exceed it.
+        $available = $product->availableStock();
+
+        if ($available <= 0) {
+            return response()->json([
+                'status'  => 'out_of_stock',
+                'message' => $product->name . ' is out of stock.',
+                'max'     => 0,
+            ], 422);
+        }
+
+        $cart    = Cart::firstOrNew([
             'user_id'    => Auth::id(),
             'product_id' => $product->id,
         ]);
+        $inCart  = $cart->exists ? (int) $cart->quantity : 0;
+        $canAdd  = max(0, $available - $inCart);
 
-        // Bump the existing quantity instead of overwriting it, so adding the
-        // same item twice accumulates rather than resets.
-        $cart->quantity = $cart->exists ? $cart->quantity + $quantity : $quantity;
-        $cart->quantity = min($cart->quantity, 99);
+        if ($canAdd <= 0) {
+            return response()->json([
+                'status'  => 'limit',
+                'message' => "Limit reached: you already have all {$inCart} available "
+                           . "{$product->name} in your cart.",
+                'max'     => $available,
+                'in_cart' => $inCart,
+            ], 422);
+        }
+
+        if ($quantity > $canAdd) {
+            return response()->json([
+                'status'  => 'limit',
+                'message' => $inCart > 0
+                    ? "Limit reached: only {$available} in stock and you already have {$inCart} in your cart. You can add {$canAdd} more."
+                    : "Only {$available} in stock. You can add up to {$canAdd}.",
+                'max'     => $available,
+                'in_cart' => $inCart,
+                'can_add' => $canAdd,
+            ], 422);
+        }
+
+        $cart->quantity = $inCart + $quantity;
         $cart->save();
 
         return response()->json([
@@ -94,6 +129,8 @@ class CartController extends Controller
             'product_id'    => $product->id,
             'cart_count'    => $this->cartCount(),
             'cart_quantity' => $cart->quantity,
+            'max'           => $available,
+            'limit_reached' => $cart->quantity >= $available,
         ]);
     }
 
@@ -120,8 +157,28 @@ class CartController extends Controller
         }
 
         $validated = $request->validate([
-            'quantity' => ['required', 'integer', 'min:1', 'max:99'],
+            'quantity' => ['required', 'integer', 'min:1'],
         ]);
+
+        // Never let the stepper / manual input push a row past available stock.
+        $max = $cart->maxQuantity();
+
+        if ($max <= 0) {
+            return response()->json([
+                'status'  => 'out_of_stock',
+                'message' => 'This product is out of stock.',
+                'max'     => 0,
+            ], 422);
+        }
+
+        if ($validated['quantity'] > $max) {
+            return response()->json([
+                'status'   => 'limit',
+                'message'  => "Limit reached: only {$max} in stock.",
+                'max'      => $max,
+                'quantity' => $cart->quantity,
+            ], 422);
+        }
 
         $cart->quantity = $validated['quantity'];
         $cart->save();

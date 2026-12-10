@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Collection;
 
 class Order extends Model
 {
@@ -90,11 +91,13 @@ class Order extends Model
 
     /**
      * Proof of payment may only be uploaded for app payments, and only while
-     * the order is confirmed (not while pending, and not once ready/closed).
+     * the order is still open on the pharmacy's side: right after it is placed
+     * (pending) or once it has been confirmed. The customer doesn't have to
+     * wait for approval, but it is locked once ready/closed.
      */
     public function canUploadProofOfPayment(): bool
     {
-        return $this->isOnlinePayment() && $this->status === 'confirmed';
+        return $this->isOnlinePayment() && in_array($this->status, ['pending', 'confirmed'], true);
     }
 
     /** Whether a proof of payment file has been uploaded. */
@@ -141,6 +144,29 @@ class Order extends Model
         return $this->hasPayment()
             ? round(max(0, $this->payment - $this->total), 2)
             : 0.0;
+    }
+
+    /**
+     * Fingerprint of everything the My Orders card shows for this order. The
+     * live refresh compares it to decide whether a card needs re-rendering.
+     * Expects `items` to be loaded.
+     */
+    public function liveSignature(): string
+    {
+        return md5(implode('|', [
+            $this->status,
+            $this->updated_at?->getTimestamp(),
+            $this->payment,
+            $this->proof_of_payment,
+            $this->proof_of_refund,
+            $this->items->map(fn (OrderItem $i) => $i->id . ':' . $i->prescription_file)->implode(','),
+        ]));
+    }
+
+    /** Fingerprint of a whole list of orders (ids included, so adds/removals count). */
+    public static function signatureFor(Collection $orders): string
+    {
+        return md5($orders->map(fn (Order $o) => $o->id . '=' . $o->liveSignature())->implode(';'));
     }
 
     public function markConfirmed(): void
